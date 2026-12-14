@@ -14,13 +14,13 @@ export const CONFIG = {
     child: { label: 'Child', slowBpm: 10, range: [12, 16], defaultBpm: 14 },
     adult: { label: 'Adult', slowBpm: 6,  range: [10, 20], defaultBpm: 14 },
   },
-  // Breath depth: every task asks for the participant's resting ventilation
-  // (air per minute), so a slower curve asks for deeper breaths —
-  // depth = natural depth × natural BPM ÷ task BPM. In the slow tasks that is
-  // natural depth × (natural BPM ÷ slowBpm), the "depth factor"; it is kept
-  // between 1 and MAX_DEPTH_FACTOR, so a fast natural breather is never asked
-  // for more than this many times their natural depth. The Control curve is
-  // drawn at 1 / depth factor of the slow curve's height (see bioGame.js).
+  // Breath depth: the "depth factor" is natural BPM ÷ slowBpm, kept between 1
+  // and MAX_DEPTH_FACTOR. The Control curve is drawn at 1 / depth factor of
+  // the slow curve's height, on a range of the calibrated span × depth factor,
+  // so it asks for the natural (calibrated) depth, and both curves are equally
+  // steep at their steepest. The slow tasks set no depth: their range follows
+  // the participant (see "Signal range" below), so the factor only shapes the
+  // Control task.
   MAX_DEPTH_FACTOR:      2.5,
   // Hard limits of the natural-BPM field: a typed value outside the profile's
   // `range` (but inside these) is allowed with a warning; outside these (or
@@ -48,10 +48,25 @@ export const CONFIG = {
   DEFAULT_CAL_RANGE:     [0.2, 0.8],  // used if the experimenter chooses "use default" after a failed calibration
 
   // ── Signal range ─────────────────────────────────────────────────────────
-  // The breath range mapped onto the play area (bottom → top):
+  // The breath range mapped onto the play area (bottom → top). It differs
+  // between the tasks:
+  //
+  // Target / Regulation ('slow', 'regulation'): follows the participant's own
+  // breathing — starts at the calibrated range, then follows the 5th/95th
+  // percentiles of the last RANGE_WINDOW_SECS, eased with
+  // RANGE_TIME_CONSTANT_SECS, never narrower than RANGE_MIN_SPAN_FRACTION ×
+  // the calibrated span (AdaptiveRange in calibration.js). Whatever depth they
+  // breathe at fills the curve: the game neither asks for deeper breaths than
+  // they choose nor holds anyone back from breathing deeper.
+  RANGE_ADAPT:              true,  // false = keep the calibrated range for the whole session
+  RANGE_WINDOW_SECS:        60,    // rolling window the 5th/95th percentiles are taken over
+  RANGE_TIME_CONSTANT_SECS: 10,    // how quickly the range follows that window
+  RANGE_MIN_SPAN_FRACTION:  0.3,   // range never narrows below this fraction of the calibrated span
+  //
+  // Control ('natural'): a set breath depth —
   //   span   = calibrated span × depth factor (MAX_DEPTH_FACTOR above), fixed
-  //            for the session — the breath depth the game asks for never
-  //            follows what the participant does;
+  //            for the session, so the Control curve (1 / depth factor tall)
+  //            asks for the calibrated depth, and deeper breaths overshoot it;
   //   centre = follows slow drift of the signal (belt slip, posture): the
   //            midpoint of the 5th/95th percentiles over the last
   //            RANGE_CENTRE_WINDOW_PERIODS curve periods, eased with

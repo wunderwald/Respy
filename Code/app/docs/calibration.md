@@ -115,7 +115,8 @@ calibrated range for the whole session.
 
 Because it follows the span too, the breath depth that fills the range
 follows the participant: breathing deeper widens the range, which then asks
-for deeper breaths. Tasks that ask for a set breath depth use
+for deeper breaths. That suits tasks that leave the depth to the participant
+(bioGame's slow tasks); tasks that ask for a set breath depth use
 [CentreTracker](#centretracker) instead.
 
 ---
@@ -146,6 +147,6 @@ tracker.range;                             // [centre − span/2, centre + span/
 - Only a full window moves the centre; pushing from calibration start on
   means it's full long before the game starts.
 
-Used by [bioGame](bioGame.md#breath-depth): span = calibrated span × depth
+Used by [bioGame](bioGame.md#breath-depth)'s Control task: span = calibrated span × depth
 factor, window 1.5 and easing 0.25 curve periods (`RANGE_FOLLOW_CENTRE`,
 `RANGE_CENTRE_WINDOW_PERIODS`, `RANGE_CENTRE_TIME_CONSTANT_PERIODS`).

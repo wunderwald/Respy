@@ -22,7 +22,7 @@
  */
 
 import { createBreathFilter, StreamRate } from '../signal/breathFilter.js';
-import { RespCalibration, CentreTracker } from '../calibration/calibration.js';
+import { RespCalibration, AdaptiveRange, CentreTracker } from '../calibration/calibration.js';
 import { MarkerStream }     from '../stream/markerStream.js';
 import { CONFIG, STATE, SLOW_BPM_GROUPS } from './bioGame_config.js';
 import { BioGameRenderer }  from './bioGame_renderer.js';
@@ -103,7 +103,7 @@ export default class BioGame {
   #postCalStart     = null;   // performance.now() at its start
   #calFailed        = false;
   #normRange        = [0, 1];
-  #rangeTracker     = null;   // CentreTracker — moves the fixed-span range with drift (RANGE_FOLLOW_CENTRE)
+  #rangeTracker     = null;   // slow tasks: AdaptiveRange (RANGE_ADAPT); Control: CentreTracker (RANGE_FOLLOW_CENTRE) — see #startCalibration
 
   // ── Avatar state ──────────────────────────────────────────────────────────
   #avatarNormY     = 0.5;
@@ -146,12 +146,12 @@ export default class BioGame {
     return CONFIG.AGE_PROFILES[this.#bpmProfile].slowBpm;
   }
 
-  // Breath depth (CONFIG.MAX_DEPTH_FACTOR): every task asks for the resting
-  // ventilation, so breaths are deeper the slower the curve. The slow tasks
-  // ask for natural depth × depthFactor (natural ÷ slow BPM, kept within
-  // 1…MAX_DEPTH_FACTOR) and their curve has the full height; the Control
-  // curve has 1 / depthFactor of that height, so it asks for the natural
-  // depth — and on screen both curves are equally steep at their steepest.
+  // Breath depth (CONFIG.MAX_DEPTH_FACTOR): depthFactor is natural ÷ slow BPM,
+  // kept within 1…MAX_DEPTH_FACTOR. The slow tasks' curve has the full
+  // height; the Control curve has 1 / depthFactor of that height, so on
+  // screen both are equally steep at their steepest. The Control range is the
+  // calibrated span × depthFactor, so its curve asks for the natural depth;
+  // the slow tasks' range follows the participant, so they set no depth.
   get #depthFactorUncapped() {
     return this.#naturalBpm / this.#slowBpm;
   }
@@ -336,15 +336,28 @@ export default class BioGame {
     this.#calibration = new RespCalibration({ durationSecs: this.#calibrationSecs });
     this.#calibration.start();
     this.#calFailed = false;
-    // Collects from calibration on, so its window is already full once seeded.
-    // Window and easing scale with the curve's period (one breath).
-    const period = 60 / this.#activeBpm;
-    this.#rangeTracker = CONFIG.RANGE_FOLLOW_CENTRE
-      ? new CentreTracker({
-          windowSecs:       CONFIG.RANGE_CENTRE_WINDOW_PERIODS * period,
-          timeConstantSecs: CONFIG.RANGE_CENTRE_TIME_CONSTANT_PERIODS * period,
-        })
-      : null;
+    // The range tracker collects from calibration on, so its window is
+    // already full once seeded. Slow tasks: the whole range follows the
+    // participant's breathing, so any depth they choose fills the curve.
+    // Control: fixed span, only the centre follows drift — window and easing
+    // scale with the curve's period (one breath).
+    if (SLOW_BPM_GROUPS.includes(this.#group)) {
+      this.#rangeTracker = CONFIG.RANGE_ADAPT
+        ? new AdaptiveRange({
+            windowSecs:       CONFIG.RANGE_WINDOW_SECS,
+            timeConstantSecs: CONFIG.RANGE_TIME_CONSTANT_SECS,
+            minSpanFraction:  CONFIG.RANGE_MIN_SPAN_FRACTION,
+          })
+        : null;
+    } else {
+      const period = 60 / this.#activeBpm;
+      this.#rangeTracker = CONFIG.RANGE_FOLLOW_CENTRE
+        ? new CentreTracker({
+            windowSecs:       CONFIG.RANGE_CENTRE_WINDOW_PERIODS * period,
+            timeConstantSecs: CONFIG.RANGE_CENTRE_TIME_CONSTANT_PERIODS * period,
+          })
+        : null;
+    }
 
     this.#state = STATE.CALIBRATING;
     this.#markers.send('calibration_start');
@@ -371,12 +384,19 @@ export default class BioGame {
   }
 
   #completeCalibration(range, { fromData = true } = {}) {
-    // The game's range: the calibrated span × the depth factor (see
-    // #depthFactor), fixed for the session; only its centre follows drift.
-    const centre = (range[0] + range[1]) / 2;
-    const span   = (range[1] - range[0]) * this.#depthFactor;
-    this.#normRange = [centre - span / 2, centre + span / 2];
-    this.#rangeTracker?.seed(centre, span);
+    // The range the game starts from. Slow tasks: the calibrated range, which
+    // then follows the participant's breathing (AdaptiveRange). Control: the
+    // calibrated span × the depth factor (see #depthFactor), fixed for the
+    // session; only its centre follows drift (CentreTracker).
+    if (SLOW_BPM_GROUPS.includes(this.#group)) {
+      this.#normRange = [range[0], range[1]];
+      this.#rangeTracker?.seed(range, { fromData });
+    } else {
+      const centre = (range[0] + range[1]) / 2;
+      const span   = (range[1] - range[0]) * this.#depthFactor;
+      this.#normRange = [centre - span / 2, centre + span / 2];
+      this.#rangeTracker?.seed(centre, span);
+    }
     // Calibration outcome in eventData.csv (the markers alone are lost if the
     // marker stream was down), then the range the game starts from.
     this.#csv.appendEvent('', fromData ? 'calibration_complete' : 'calibration_default_used',
