@@ -5,6 +5,7 @@ import { STATE, CONFIG } from './bioGame_config.js';
 import { SceneRenderer } from './sceneRenderer.js';
 import { drawInstructions } from '../instructions/instructionScreen.js';
 import { TEXTS } from './bioGame_texts.js';
+import { targetCurveY } from './targetCurve.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -155,13 +156,12 @@ export class BioGameRenderer {
 
   // ── Target curve ──────────────────────────────────────────────────────────
 
-  #drawCurve(ctx, w, h, topPad, playH, blockTime, bpm, scrollSpeed) {
-    const period = 60 / bpm;
+  #drawCurve(ctx, w, h, topPad, playH, blockTime, bpm, curveHeight, scrollSpeed) {
     ctx.save();
     ctx.beginPath();
     for (let px = 0; px <= w; px += 4) {
       const tOff  = (px / w - CONFIG.AVATAR_X_RATIO) / scrollSpeed;
-      const normY = 0.5 + 0.45 * Math.sin(2 * Math.PI * (blockTime + tOff) / period);
+      const normY = targetCurveY(blockTime + tOff, bpm, curveHeight);
       const sy    = topPad + (1 - normY) * playH;
       px === 0 ? ctx.moveTo(px, sy) : ctx.lineTo(px, sy);
     }
@@ -348,7 +348,7 @@ export class BioGameRenderer {
   #drawPlaying(ctx, w, h, data, dt) {
     const {
       avatarNormY, avatarStressNorm = 0.5, avatarTilt = 0, avatarBumpT,
-      items, particles, score, blockTime, bpm, showCurve, group, now,
+      items, particles, score, blockTime, bpm, curveHeight = 1, showCurve, group, now,
       scrollSpeed,
     } = data;
 
@@ -357,7 +357,7 @@ export class BioGameRenderer {
     const normToScreenY = (ny) => topPad + (1 - ny) * playH;
 
     if (showCurve) {
-      this.#drawCurve(ctx, w, h, topPad, playH, blockTime, bpm, scrollSpeed);
+      this.#drawCurve(ctx, w, h, topPad, playH, blockTime, bpm, curveHeight, scrollSpeed);
     }
 
     this.#drawItems(ctx, w, h, topPad, playH, items);

@@ -60,6 +60,26 @@ Gameplay runs on a **fixed-step simulation** at `SIM_FPS` (60) steps per second:
 
 ---
 
+## Breath depth
+
+Every task asks for about the participant's **resting ventilation** (air per minute). A slower curve therefore asks for deeper breaths, a faster one for shallower breaths:
+
+> depth = natural depth × natural BPM ÷ task BPM
+
+- **Depth factor** = natural BPM ÷ the age profile's slow BPM, kept within 1 … `MAX_DEPTH_FACTOR` (2.5), so a fast natural breather is never asked for more than 2.5× their natural depth. Recorded as `depth_factor` (and `depth_factor_capped`).
+- **Target / Regulation:** the curve has its full height (0.05–0.95 of the play area).
+- **Control:** the curve has **1 / depth factor** of that height (`curve_height`). It asks for the natural depth, and at their steepest both curves are equally steep on screen.
+
+| Profile | Slow / natural BPM | Depth factor | Control curve height |
+|---|---|---|---|
+| Child | 10 / 14 | 1.4 | 71 % |
+| Adult | 6 / 12 | 2.0 | 50 % |
+| Adult | 6 / 15 and faster | 2.5 (cap) | 40 % |
+
+The curve formula is shared by the stars, the logged `targetY` and the dashed overlay ([targetCurve.js](../modules/bioGame/targetCurve.js)).
+
+---
+
 ## Session flow
 
 ```
@@ -134,7 +154,7 @@ One row per simulation frame (`SIM_FPS`, 60 per second) during game N.
 | `breathNorm` | Normalized to the current signal range, `[0, 1]` |
 | `normMin`, `normMax` | Signal range (native units) used for `breathNorm` at this frame — calibrated, then drift-tracked (`RANGE_ADAPT`, see [calibration](calibration.md#adaptiverange)) |
 | `avatarY` | Avatar vertical position `[0 = bottom, 1 = top]` |
-| `targetY` | Target curve value at this frame |
+| `targetY` | Target curve value at this frame (includes the curve height — see [Breath depth](#breath-depth)) |
 | `itemCount` | Items currently on screen (not yet passed the avatar) |
 | `breathFilter` | Breath filter used in this session, e.g. `butterworth2_1.5Hz_fs100` (type, cut-off, stream sample rate) — see [breath filter](signal.md#breath-filter) |
 
@@ -144,7 +164,7 @@ Only with **Post-calibration** on. One row per breath sample (stream rate) durin
 
 ### Events — `eventData.csv`
 
-Session settings rows: `post_calibration` (`true` / `false` — the **Post-calibration** switch), `target_bpm` (the age profile's slow rate in the slow group, else the entered natural BPM), `slow_bpm` (the age profile's slow rate — child 10, adult 6 — recorded in every group), `natural_bpm_source` (where the natural-BPM field's value came from: `baseline` = Resting average, `fallback` = average outside the profile's range, so its default was used, `manual` = typed by the experimenter, `default` = no usable baseline found, so the profile's default was used), `natural_bpm` (the natural-BPM field's value, recorded in every group), `baseline_bpm` (the Resting average, empty if none was found; recorded even when out of range or overridden), `bpm_profile` (`child` / `adult` — the **Age** switch), `bpm_profile_range` (e.g. `12-16`), `show_curve`, `calibration_secs`, `breath_filter` (as the `breathFilter` column), `sample_rate_source` (where the filter's sample rate came from: `nominal` = the LSL stream's declared rate, `measured` = counted from incoming samples, `default` = neither known, 100 Hz assumed), `num_blocks`, `block_duration_secs`, `sim_fps`.
+Session settings rows: `post_calibration` (`true` / `false` — the **Post-calibration** switch), `target_bpm` (the age profile's slow rate in the slow group, else the entered natural BPM), `slow_bpm` (the age profile's slow rate — child 10, adult 6 — recorded in every group), `natural_bpm_source` (where the natural-BPM field's value came from: `baseline` = Resting average, `fallback` = average outside the profile's range, so its default was used, `manual` = typed by the experimenter, `default` = no usable baseline found, so the profile's default was used), `natural_bpm` (the natural-BPM field's value, recorded in every group), `depth_factor` / `depth_factor_capped` / `curve_height` (see [Breath depth](#breath-depth)), `baseline_bpm` (the Resting average, empty if none was found; recorded even when out of range or overridden), `bpm_profile` (`child` / `adult` — the **Age** switch), `bpm_profile_range` (e.g. `12-16`), `show_curve`, `calibration_secs`, `breath_filter` (as the `breathFilter` column), `sample_rate_source` (where the filter's sample rate came from: `nominal` = the LSL stream's declared rate, `measured` = counted from incoming samples, `default` = neither known, 100 Hz assumed), `num_blocks`, `block_duration_secs`, `sim_fps`.
 
 | Column | Description |
 |---|---|

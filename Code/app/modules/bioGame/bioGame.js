@@ -30,16 +30,13 @@ import { BioGameCSV }       from './bioGame_csv.js';
 import { BioGameSound }     from './bioGame_sound.js';
 import { SCENE }            from './bioGame_scene.js';
 import { INSTRUCTIONS }     from '../instructions/instructionTexts.js';
+import { targetCurveY }     from './targetCurve.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function lerp(a, b, t)    { return a + (b - a) * t; }
 function randBetween(lo, hi) { return lo + Math.random() * (hi - lo); }
-
-function targetCurveY(t, bpm) {
-  return 0.5 + 0.45 * Math.sin(2 * Math.PI * (t / (60 / bpm)));
-}
 
 // ── BioGame ───────────────────────────────────────────────────────────────────
 
@@ -147,6 +144,24 @@ export default class BioGame {
 
   get #slowBpm() {
     return CONFIG.AGE_PROFILES[this.#bpmProfile].slowBpm;
+  }
+
+  // Breath depth (CONFIG.MAX_DEPTH_FACTOR): every task asks for the resting
+  // ventilation, so breaths are deeper the slower the curve. The slow tasks
+  // ask for natural depth × depthFactor (natural ÷ slow BPM, kept within
+  // 1…MAX_DEPTH_FACTOR) and their curve has the full height; the Control
+  // curve has 1 / depthFactor of that height, so it asks for the natural
+  // depth — and on screen both curves are equally steep at their steepest.
+  get #depthFactorUncapped() {
+    return this.#naturalBpm / this.#slowBpm;
+  }
+
+  get #depthFactor() {
+    return clamp(this.#depthFactorUncapped, 1, CONFIG.MAX_DEPTH_FACTOR);
+  }
+
+  get #curveHeight() {
+    return SLOW_BPM_GROUPS.includes(this.#group) ? 1 : 1 / this.#depthFactor;
   }
 
   // 1-based game number — used for everything written to markers and CSVs
@@ -291,6 +306,9 @@ export default class BioGame {
         target_bpm:          this.#activeBpm,   // slow_bpm (slow / regulation) or the entered natural BPM (natural)
         slow_bpm:            this.#slowBpm,     // the age profile's slow rate (also recorded in the natural group)
         natural_bpm:         this.#naturalBpm,  // the natural-BPM field (also recorded in the slow / regulation groups)
+        depth_factor:        +this.#depthFactor.toFixed(3),   // natural ÷ slow BPM, kept within 1…MAX_DEPTH_FACTOR
+        depth_factor_capped: this.#depthFactorUncapped > CONFIG.MAX_DEPTH_FACTOR,   // true = natural ÷ slow was above the cap
+        curve_height:        +this.#curveHeight.toFixed(3),   // curve swing as a fraction of the full play area: 1 (slow), 1 / depth_factor (natural)
         natural_bpm_source:  this.#naturalBpmSource,   // baseline | fallback | manual | default
         baseline_bpm:        this.#baselineBpm,        // Resting-baseline average ('' = none found)
         bpm_profile:         this.#bpmProfile,         // child | adult — the age switch: slow_bpm and the valid range for baseline_bpm
@@ -669,7 +687,7 @@ export default class BioGame {
       this.#items.push({
         targetT,
         xRatio:    1.0,
-        normY:     targetCurveY(targetT, bpm),
+        normY:     targetCurveY(targetT, bpm, this.#curveHeight),
         checked:   false,
         collected: false,
         missed:    false,
@@ -780,7 +798,7 @@ export default class BioGame {
       normMin:   this.#normRange[0],
       normMax:   this.#normRange[1],
       avatarY:   this.#avatarNormY,
-      targetY:   targetCurveY(blockTime, this.#activeBpm),
+      targetY:   targetCurveY(blockTime, this.#activeBpm, this.#curveHeight),
       itemCount: this.#items.filter(s => !s.checked).length,
       breathFilter: this.#smoother.label,
     };
@@ -835,6 +853,7 @@ export default class BioGame {
       bgScrollX:         lerp(this.#prevBgScrollX, this.#bgScrollX, alpha),
       blockTime,
       bpm:               this.#activeBpm,
+      curveHeight:       this.#curveHeight,
       avatarNormY:       lerp(this.#prevAvatarNormY, this.#avatarNormY, alpha),
       avatarStressNorm:  this.#avatarStressNorm,
       avatarTilt:        lerp(this.#prevAvatarTilt, this.#avatarTilt, alpha),

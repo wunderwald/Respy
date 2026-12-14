@@ -14,6 +14,14 @@ export const CONFIG = {
     child: { label: 'Child', slowBpm: 10, range: [12, 16], defaultBpm: 14 },
     adult: { label: 'Adult', slowBpm: 6,  range: [10, 20], defaultBpm: 14 },
   },
+  // Breath depth: every task asks for the participant's resting ventilation
+  // (air per minute), so a slower curve asks for deeper breaths —
+  // depth = natural depth × natural BPM ÷ task BPM. In the slow tasks that is
+  // natural depth × (natural BPM ÷ slowBpm), the "depth factor"; it is kept
+  // between 1 and MAX_DEPTH_FACTOR, so a fast natural breather is never asked
+  // for more than this many times their natural depth. The Control curve is
+  // drawn at 1 / depth factor of the slow curve's height (see bioGame.js).
+  MAX_DEPTH_FACTOR:      2.5,
   // Hard limits of the natural-BPM field: a typed value outside the profile's
   // `range` (but inside these) is allowed with a warning; outside these (or
   // empty), Start stays disabled.
