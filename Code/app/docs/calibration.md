@@ -89,6 +89,7 @@ const tracker = new AdaptiveRange({
   windowSecs: 60,          // rolling window (default 60)
   timeConstantSecs: 10,    // how fast the range follows the window (default 10)
   minSpanFraction: 0.3,    // floor on range width, relative to the calibrated span (default 0.3)
+  maxSpanFraction: 1.3,    // optional cap, likewise (default Infinity = none)
 });
 
 tracker.push(performance.now(), value);    // every sample, from calibration start on
@@ -101,6 +102,8 @@ tracker.range;                             // current [min, max] (a copy), or nu
   calibrated span, so a breath hold or a stretch of very shallow breathing
   doesn't blow noise up to full scale. After a `fromData: false` seed, the
   reference span is taken from the first span measured from data instead.
+- **Max-span cap** (optional, `maxSpanFraction`): the same, upward — for tasks
+  that let the depth adapt only within limits.
 - **Default-range fallback**: since the tracker adapts from real data, a
   placeholder `DEFAULT_CAL_RANGE` on the wrong scale converges to the real
   signal range within about a minute.
@@ -117,7 +120,10 @@ Because it follows the span too, the breath depth that fills the range
 follows the participant: breathing deeper widens the range, which then asks
 for deeper breaths. That suits tasks that leave the depth to the participant
 (bioGame's slow tasks); tasks that ask for a set breath depth use
-[CentreTracker](#centretracker) instead.
+[CentreTracker](#centretracker) instead. bioGame's Control task combines both:
+a CentreTracker for the centre, and an AdaptiveRange with `gain` = depth
+factor and limits 0.5–1.3× (`minSpanFraction` / `maxSpanFraction`) for the
+span, so the asked depth adapts only a little.
 
 ---
 
@@ -147,6 +153,7 @@ tracker.range;                             // [centre − span/2, centre + span/
 - Only a full window moves the centre; pushing from calibration start on
   means it's full long before the game starts.
 
-Used by [bioGame](bioGame.md#breath-depth)'s Control task: span = calibrated span × depth
-factor, window 1.5 and easing 0.25 curve periods (`RANGE_FOLLOW_CENTRE`,
+Used by [bioGame](bioGame.md#breath-depth)'s Control task, for the centre (its span
+comes from a limited AdaptiveRange — see above; starting span = calibrated span × depth
+factor), window 1.5 and easing 0.25 curve periods (`RANGE_FOLLOW_CENTRE`,
 `RANGE_CENTRE_WINDOW_PERIODS`, `RANGE_CENTRE_TIME_CONSTANT_PERIODS`).

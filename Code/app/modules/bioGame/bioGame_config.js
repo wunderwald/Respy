@@ -63,14 +63,23 @@ export const CONFIG = {
   RANGE_TIME_CONSTANT_SECS: 10,    // how quickly the range follows that window
   RANGE_MIN_SPAN_FRACTION:  0.3,   // range never narrows below this fraction of the calibrated span
   //
-  // Control ('natural'): a set breath depth —
-  //   span   = calibrated span × depth factor (MAX_DEPTH_FACTOR above), fixed
-  //            for the session, so the Control curve (1 / depth factor tall)
-  //            asks for the calibrated depth, and deeper breaths overshoot it;
+  // Control ('natural'): about the natural breath depth —
+  //   span   = starts at calibrated span × depth factor (MAX_DEPTH_FACTOR
+  //            above), so the Control curve (1 / depth factor tall) asks for
+  //            the calibrated depth. It then follows the participant's own
+  //            depth (× depth factor) like the slow tasks' range — same window
+  //            and easing — but only within RANGE_CONTROL_SPAN_MIN …
+  //            RANGE_CONTROL_SPAN_MAX × that starting span: a too-wide or
+  //            too-narrow calibration gets corrected, yet breathing well deeper
+  //            than the calibration still overshoots the curve. Tight upward,
+  //            generous downward, as Control should keep depth near resting.
   //   centre = follows slow drift of the signal (belt slip, posture): the
   //            midpoint of the 5th/95th percentiles over the last
   //            RANGE_CENTRE_WINDOW_PERIODS curve periods, eased with
   //            RANGE_CENTRE_TIME_CONSTANT_PERIODS (CentreTracker in calibration.js).
+  RANGE_CONTROL_SPAN_ADAPT:           true,  // false = span fixed at calibrated span × depth factor
+  RANGE_CONTROL_SPAN_MIN:             0.5,   // asked depth never below 0.5 × the calibrated depth
+  RANGE_CONTROL_SPAN_MAX:             1.3,   // … nor above 1.3 ×
   RANGE_FOLLOW_CENTRE:                true,  // false = keep the calibrated centre for the whole session
   RANGE_CENTRE_WINDOW_PERIODS:        1.5,   // window length, in curve periods (≥ 1 breath)
   RANGE_CENTRE_TIME_CONSTANT_PERIODS: 0.25,  // easing time constant, in curve periods

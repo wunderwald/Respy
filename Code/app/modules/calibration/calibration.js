@@ -108,7 +108,8 @@ export class RespCalibration {
  * The range never narrows below `minSpanFraction` × the reference span (the
  * calibrated span, or — after a default-range fallback — the first span
  * measured from data), so a breath hold or very shallow breathing doesn't
- * blow noise up to full scale.
+ * blow noise up to full scale. An optional `maxSpanFraction` caps it the same
+ * way (default: no cap), for tasks that let the depth adapt only within limits.
  *
  * Usage:
  *   const tracker = new AdaptiveRange({ windowSecs: 60 });
@@ -124,6 +125,7 @@ export class AdaptiveRange {
   #updateMs;
   #alpha;            // per-update blend factor toward the window's target range
   #minSpanFraction;
+  #maxSpanFraction;
   #minDataMs;
   #sampleIntervalMs;
 
@@ -143,13 +145,14 @@ export class AdaptiveRange {
    * @param {number} [opts.gain]              Width scale around the centre, as in RespCalibration (default 1)
    * @param {number} [opts.timeConstantSecs]  How quickly the range follows the window's percentiles (default 10)
    * @param {number} [opts.minSpanFraction]   Floor on range width relative to the reference span (default 0.3)
+   * @param {number} [opts.maxSpanFraction]   Cap on range width relative to the reference span (default Infinity = none)
    * @param {number} [opts.updateSecs]        How often the target is recomputed (default 1)
    * @param {number} [opts.minDataSecs]       Window must cover at least this much data before adapting (default 10)
    * @param {number} [opts.sampleIntervalMs]  Decimation interval for stored samples (default 20)
    */
   constructor({
     windowSecs = 60, lowerPercentile = 5, upperPercentile = 95, gain = 1,
-    timeConstantSecs = 10, minSpanFraction = 0.3, updateSecs = 1,
+    timeConstantSecs = 10, minSpanFraction = 0.3, maxSpanFraction = Infinity, updateSecs = 1,
     minDataSecs = 10, sampleIntervalMs = 20,
   } = {}) {
     this.#windowMs = windowSecs * 1000;
@@ -159,6 +162,7 @@ export class AdaptiveRange {
     this.#updateMs = updateSecs * 1000;
     this.#alpha = 1 - Math.exp(-updateSecs / timeConstantSecs);
     this.#minSpanFraction = minSpanFraction;
+    this.#maxSpanFraction = maxSpanFraction;
     this.#minDataMs = minDataSecs * 1000;
     this.#sampleIntervalMs = sampleIntervalMs;
   }
@@ -228,6 +232,7 @@ export class AdaptiveRange {
     let halfSpan = ((hi - lo) / 2) * this.#gain;
     if (this.#refSpan == null) this.#refSpan = 2 * halfSpan;
     halfSpan = Math.max(halfSpan, (this.#refSpan * this.#minSpanFraction) / 2);
+    halfSpan = Math.min(halfSpan, (this.#refSpan * this.#maxSpanFraction) / 2);
 
     this.#range[0] += this.#alpha * (centre - halfSpan - this.#range[0]);
     this.#range[1] += this.#alpha * (centre + halfSpan - this.#range[1]);

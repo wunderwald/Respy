@@ -104,6 +104,7 @@ export default class BioGame {
   #calFailed        = false;
   #normRange        = [0, 1];
   #rangeTracker     = null;   // slow tasks: AdaptiveRange (RANGE_ADAPT); Control: CentreTracker (RANGE_FOLLOW_CENTRE) — see #startCalibration
+  #spanTracker      = null;   // Control only: AdaptiveRange whose span (within limits) sets the range's span (RANGE_CONTROL_SPAN_ADAPT)
 
   // ── Avatar state ──────────────────────────────────────────────────────────
   #avatarNormY     = 0.5;
@@ -207,6 +208,7 @@ export default class BioGame {
     this.#streamRate.tick();
     this.#smoother.push(rawValue);
     this.#rangeTracker?.push(performance.now(), this.#smoother.value);
+    this.#spanTracker?.push(performance.now(), this.#smoother.value);
 
     if (this.#state === STATE.CALIBRATING) {
       this.#calibration.push(this.#smoother.value);
@@ -304,6 +306,8 @@ export default class BioGame {
         depth_factor:        +this.#depthFactor.toFixed(3),   // natural ÷ slow BPM, kept within 1…MAX_DEPTH_FACTOR
         depth_factor_capped: this.#depthFactorUncapped > CONFIG.MAX_DEPTH_FACTOR,   // true = natural ÷ slow was above the cap
         curve_height:        +this.#curveHeight.toFixed(3),   // curve swing as a fraction of the full play area: 1 (slow), 1 / depth_factor (natural)
+        control_span_limits: CONFIG.RANGE_CONTROL_SPAN_ADAPT   // Control's span: × the starting span ('fixed' = no adaptation)
+          ? `${CONFIG.RANGE_CONTROL_SPAN_MIN}-${CONFIG.RANGE_CONTROL_SPAN_MAX}` : 'fixed',
         hit_tolerance:       +this.#hitRadius.toFixed(4),     // ± play-area units (0–1) a star may be from the fish: HIT_TOLERANCE × 0.45 × curve_height
         natural_bpm_source:  this.#naturalBpmSource,   // baseline | fallback | manual | default
         baseline_bpm:        this.#baselineBpm,        // Resting-baseline average ('' = none found)
@@ -335,8 +339,11 @@ export default class BioGame {
     // The range tracker collects from calibration on, so its window is
     // already full once seeded. Slow tasks: the whole range follows the
     // participant's breathing, so any depth they choose fills the curve.
-    // Control: fixed span, only the centre follows drift — window and easing
-    // scale with the curve's period (one breath).
+    // Control: the centre follows drift — window and easing scale with the
+    // curve's period (one breath) — and the span follows the participant's
+    // depth slowly and only within limits (a separate AdaptiveRange, whose
+    // centre is not used).
+    this.#spanTracker = null;
     if (SLOW_BPM_GROUPS.includes(this.#group)) {
       this.#rangeTracker = CONFIG.RANGE_ADAPT
         ? new AdaptiveRange({
@@ -351,6 +358,15 @@ export default class BioGame {
         ? new CentreTracker({
             windowSecs:       CONFIG.RANGE_CENTRE_WINDOW_PERIODS * period,
             timeConstantSecs: CONFIG.RANGE_CENTRE_TIME_CONSTANT_PERIODS * period,
+          })
+        : null;
+      this.#spanTracker = CONFIG.RANGE_CONTROL_SPAN_ADAPT
+        ? new AdaptiveRange({
+            windowSecs:       CONFIG.RANGE_WINDOW_SECS,
+            timeConstantSecs: CONFIG.RANGE_TIME_CONSTANT_SECS,
+            gain:             this.#depthFactor,   // participant's depth × depth factor = the span that asks for that depth
+            minSpanFraction:  CONFIG.RANGE_CONTROL_SPAN_MIN,
+            maxSpanFraction:  CONFIG.RANGE_CONTROL_SPAN_MAX,
           })
         : null;
     }
@@ -382,8 +398,9 @@ export default class BioGame {
   #completeCalibration(range, { fromData = true } = {}) {
     // The range the game starts from. Slow tasks: the calibrated range, which
     // then follows the participant's breathing (AdaptiveRange). Control: the
-    // calibrated span × the depth factor (see #depthFactor), fixed for the
-    // session; only its centre follows drift (CentreTracker).
+    // calibrated span × the depth factor (see #depthFactor); its centre
+    // follows drift (CentreTracker), its span the participant's depth within
+    // RANGE_CONTROL_SPAN_MIN…MAX × this starting span (#spanTracker).
     if (SLOW_BPM_GROUPS.includes(this.#group)) {
       this.#normRange = [range[0], range[1]];
       this.#rangeTracker?.seed(range, { fromData });
@@ -392,6 +409,10 @@ export default class BioGame {
       const span   = (range[1] - range[0]) * this.#depthFactor;
       this.#normRange = [centre - span / 2, centre + span / 2];
       this.#rangeTracker?.seed(centre, span);
+      // The limits are relative to this starting span — or, after a "use
+      // default" fallback (no calibrated depth), to the first span measured
+      // from the participant's breathing.
+      this.#spanTracker?.seed(this.#normRange, { fromData });
     }
     // Calibration outcome in eventData.csv (the markers alone are lost if the
     // marker stream was down), then the range the game starts from.
@@ -679,7 +700,16 @@ export default class BioGame {
 
   #updateSignal(dt) {
     if (this.#state === STATE.PLAYING) {
-      this.#normRange = this.#rangeTracker?.range ?? this.#normRange;
+      const tracked = this.#rangeTracker?.range ?? this.#normRange;
+      const spanRange = this.#spanTracker?.range;
+      if (spanRange) {
+        // Control: the CentreTracker's centre, the span tracker's span.
+        const centre = (tracked[0] + tracked[1]) / 2;
+        const half   = (spanRange[1] - spanRange[0]) / 2;
+        this.#normRange = [centre - half, centre + half];
+      } else {
+        this.#normRange = tracked;
+      }
     }
     const [rMin, rMax] = this.#normRange;
     const range = rMax - rMin || 1e-6;
