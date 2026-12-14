@@ -109,8 +109,8 @@ export const STATE = {
   DONE:         'done',
 };
 
-// Groups that follow the slow curve (the age profile's slowBpm), and those that breathe at the
-// subject's natural BPM. 'regulation' works exactly like 'slow' (Target) — only
-// the name differs, and it is recorded as such in the data.
-export const SLOW_BPM_GROUPS    = ['slow', 'regulation'];
-export const NATURAL_BPM_GROUPS = ['natural'];
+// Groups that follow the slow curve (the age profile's slowBpm); every other
+// group ('natural', Control) breathes at the subject's natural BPM.
+// 'regulation' works exactly like 'slow' (Target) — only the name differs, and
+// it is recorded as such in the data.
+export const SLOW_BPM_GROUPS = ['slow', 'regulation'];

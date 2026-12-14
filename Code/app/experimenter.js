@@ -3,7 +3,7 @@ import { StreamManager } from './modules/stream/stream.js';
 import { EYELINK_OFFLINE, EYELINK_UNAVAILABLE_STATES, EYELINK_SETUP_STATES }
   from './modules/stream/eyelinkControl.js';
 import { CONFIG }        from './modules/ibreath/config.js';
-import { CONFIG as BG, NATURAL_BPM_GROUPS }  from './modules/bioGame/bioGame_config.js';
+import { CONFIG as BG }  from './modules/bioGame/bioGame_config.js';
 import { CONFIG as BTG } from './modules/beltTrainingGame/beltTrainingGame_config.js';
 import { CONFIG as BL }  from './modules/baseline/baseline_config.js';
 import { CONFIG as ST }  from './modules/stressor/stressor_config.js';
@@ -843,7 +843,6 @@ if (frontend === 'ibreath') {
   const bgSubjectCheck = attachSubjectCheck(bgSubjectEl, document.getElementById('bg-start-btn'),
     (code) => `${BG.DATA_DIR}/${code}/eventData.csv`);
   const bgGroupEl    = document.getElementById('bg-group');
-  const bgNatBpmWrap = document.getElementById('bg-natural-bpm-wrap');
   const bgNatBpmEl   = document.getElementById('bg-natural-bpm');
   const bgBpmSrcEl   = document.getElementById('bg-bpm-source');
   const bgBpmProfileEl = document.getElementById('bg-bpm-profile');
@@ -866,12 +865,9 @@ if (frontend === 'ibreath') {
   const bgCalDefaultBtn = document.getElementById('bg-cal-default-btn');
   const bgWarningEl     = document.getElementById('bg-warning');
 
-  // Show natural-BPM field only for the natural condition
-  bgNatBpmWrap.style.display = NATURAL_BPM_GROUPS.includes(BG.GROUP) ? '' : 'none';
-  bgGroupEl.addEventListener('change', () => {
-    bgNatBpmWrap.style.display = NATURAL_BPM_GROUPS.includes(bgGroupEl.value) ? '' : 'none';
-    bgApplyStart();   // an invalid BPM field only blocks Start in the natural group
-  });
+  // The natural-BPM field is shown, looked up and required in every task:
+  // Control breathes at it, and Target / Regulation use it too, so both of a
+  // participant's tasks get the same value (same baseline file).
 
   // ── Baseline BPM auto-load ────────────────────────────────────────────────────
 
@@ -900,11 +896,10 @@ if (frontend === 'ibreath') {
   let bpmLookupSeq      = 0;
   let bpmLookupPending  = true;    // the initial lookup below
   // The field's hard limits (BG.NATURAL_BPM_INPUT_RANGE): outside them, or
-  // empty, Start is disabled — but only in the natural group, the only one
-  // that uses the field.
+  // empty, Start is disabled (in every task — all of them use the field).
   const [BPM_INPUT_MIN, BPM_INPUT_MAX] = BG.NATURAL_BPM_INPUT_RANGE;
   const inInputRange = (v) => Number.isFinite(v) && v >= BPM_INPUT_MIN && v <= BPM_INPUT_MAX;
-  const bpmFieldOk   = () => !NATURAL_BPM_GROUPS.includes(bgGroupEl.value) || inInputRange(parseFloat(bgNatBpmEl.value));
+  const bpmFieldOk   = () => inInputRange(parseFloat(bgNatBpmEl.value));
   const bgApplyStart = () => bgSubjectCheck.setStartEnabled(bgHudStartEnabled && !bpmLookupPending && bpmFieldOk());
   const setBpmPending = (v) => { bpmLookupPending = v; bgApplyStart(); };
 

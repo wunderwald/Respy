@@ -290,6 +290,7 @@ export default class BioGame {
       {
         target_bpm:          this.#activeBpm,   // slow_bpm (slow / regulation) or the entered natural BPM (natural)
         slow_bpm:            this.#slowBpm,     // the age profile's slow rate (also recorded in the natural group)
+        natural_bpm:         this.#naturalBpm,  // the natural-BPM field (also recorded in the slow / regulation groups)
         natural_bpm_source:  this.#naturalBpmSource,   // baseline | fallback | manual | default
         baseline_bpm:        this.#baselineBpm,        // Resting-baseline average ('' = none found)
         bpm_profile:         this.#bpmProfile,         // child | adult — the age switch: slow_bpm and the valid range for baseline_bpm
