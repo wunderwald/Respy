@@ -83,6 +83,9 @@ export const CONFIG = {
   AVATAR_TILT_SECS:      0.05,
 
   // ── Stress mechanic ───────────────────────────────────────────────────────
+  // Collects grow the fish and speed up the scroll, misses shrink and slow
+  // them — visual feedback only: the hit tolerance doesn't follow the fish's
+  // size (see HIT_TOLERANCE).
   AVATAR_STRESS_SIZE_MIN: 0.03,  // smallest avatar height (all misses)
   AVATAR_STRESS_SIZE_MAX: 0.26,  // largest avatar height (all collects)
   AVATAR_STRESS_INIT:    0.5,   // starting stress norm (0–1)
@@ -99,12 +102,16 @@ export const CONFIG = {
   ITEM_SPAWN_MIN_MS:     400,
   ITEM_SPAWN_MAX_MS:     900,
   ITEM_SIZE_RATIO:       0.045, // size as fraction of canvas height
-  // Hit tolerance = avatar's current (stress-scaled) height fraction × HITBOX_SCALE,
-  // so the hitbox grows/shrinks along with the avatar's on-screen size.
-  // Note: that tolerance is compared in normalized play-area units, and the
-  // play area is 0.8 × canvas height (renderer) — so on screen it is
-  // ±(0.8 × HITBOX_SCALE) = ±1.6 fish heights, not ±2.
-  HITBOX_SCALE:          2.0,
+  // A star is collected when, as it reaches the fish, the fish is within
+  // ±HIT_TOLERANCE × the curve's swing (its amplitude: 0.45 of the play area
+  // × the curve height) of the star's height. Generous on purpose — roughly
+  // following the curve collects nearly every star — and the same fraction of
+  // the curve in every task, so Control's smaller curve is no easier or harder.
+  // Fixed for the session: it no longer grows with the fish, which had let a
+  // fish parked mid-screen collect nearly every star. In the pilot replay,
+  // 0.7 collects a median ~95 % of stars when following the curve (both tasks),
+  // ~50 % for a fish that doesn't move.
+  HIT_TOLERANCE:         0.7,
 
   // ── Background ───────────────────────────────────────────────────────────
   BG_TEX_WIDTH:          2048,  // offscreen texture width (seamlessly tiling)

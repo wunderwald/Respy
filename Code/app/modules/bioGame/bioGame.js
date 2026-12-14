@@ -30,7 +30,7 @@ import { BioGameCSV }       from './bioGame_csv.js';
 import { BioGameSound }     from './bioGame_sound.js';
 import { SCENE }            from './bioGame_scene.js';
 import { INSTRUCTIONS }     from '../instructions/instructionTexts.js';
-import { targetCurveY }     from './targetCurve.js';
+import { targetCurveY, CURVE_AMPLITUDE } from './targetCurve.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -174,15 +174,10 @@ export default class BioGame {
     return lerp(CONFIG.SCROLL_SPEED_MIN, CONFIG.SCROLL_SPEED_MAX, this.#speedNorm);
   }
 
-  // Avatar's current height, as a fraction of canvas height (matches the
-  // renderer's baseH calculation) — the hitbox scales with this so it tracks
-  // the avatar's on-screen size as it grows/shrinks via the stress mechanic.
-  get #avatarHeightNorm() {
-    return lerp(CONFIG.AVATAR_STRESS_SIZE_MIN, CONFIG.AVATAR_STRESS_SIZE_MAX, this.#avatarStressNorm);
-  }
-
+  // Hit tolerance in play-area units: a fixed fraction of the curve's swing
+  // (CONFIG.HIT_TOLERANCE), so it is the same share of the curve in every task.
   get #hitRadius() {
-    return this.#avatarHeightNorm * CONFIG.HITBOX_SCALE;
+    return CONFIG.HIT_TOLERANCE * CURVE_AMPLITUDE * this.#curveHeight;
   }
 
   constructor({ sceneContainer }) {
@@ -309,6 +304,7 @@ export default class BioGame {
         depth_factor:        +this.#depthFactor.toFixed(3),   // natural ÷ slow BPM, kept within 1…MAX_DEPTH_FACTOR
         depth_factor_capped: this.#depthFactorUncapped > CONFIG.MAX_DEPTH_FACTOR,   // true = natural ÷ slow was above the cap
         curve_height:        +this.#curveHeight.toFixed(3),   // curve swing as a fraction of the full play area: 1 (slow), 1 / depth_factor (natural)
+        hit_tolerance:       +this.#hitRadius.toFixed(4),     // ± play-area units (0–1) a star may be from the fish: HIT_TOLERANCE × 0.45 × curve_height
         natural_bpm_source:  this.#naturalBpmSource,   // baseline | fallback | manual | default
         baseline_bpm:        this.#baselineBpm,        // Resting-baseline average ('' = none found)
         bpm_profile:         this.#bpmProfile,         // child | adult — the age switch: slow_bpm and the valid range for baseline_bpm
