@@ -2,9 +2,9 @@
   "name": "iBreath_only_sync_question",
   "description": "Every trial asks only the sync-detection question. Physiological (breath) input signal. Eye tracking left to the experimenter controls.",
   "inputSignalType": "physiological",
-  "numTrials": 32,
+  "numTrials": 28,
   "trialDurationSecs": 10,
-  "responseTimeoutSecs": 5,
+  "responseTimeoutSecs": 7,
   "showInstructions": true,
   "questions": [
     { "id": "sync", "probability": 1, "text": "Hat der Fisch genau zu deinem Atem gepasst?", "answers": ["yes", "no"], "labels": ["ja", "nein"] }
