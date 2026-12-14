@@ -9,9 +9,13 @@ export const CONFIG = {
   // profile; NATURAL_BPM_PROFILE is its initial setting.
   NATURAL_BPM_PROFILE:   'child',
   NATURAL_BPM_PROFILES: {
-    child: { label: 'Child', range: [16, 20], defaultBpm: 18 },
-    adult: { label: 'Adult', range: [10, 20], defaultBpm: 15 },
+    child: { label: 'Child', range: [12, 16], defaultBpm: 14 },
+    adult: { label: 'Adult', range: [10, 20], defaultBpm: 14 },
   },
+  // Hard limits of the natural-BPM field: a typed value outside the profile's
+  // `range` (but inside these) is allowed with a warning; outside these (or
+  // empty), Start stays disabled.
+  NATURAL_BPM_INPUT_RANGE: [6, 22],
   SHOW_CURVE:            false,
   SHOW_TIMER:            false, // time-left bar (top right) on the participant screen — hidden; true shows it again
   DATA_DIR:              'output_data/bio_game', // do not change

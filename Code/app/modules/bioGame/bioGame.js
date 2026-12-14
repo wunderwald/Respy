@@ -288,7 +288,7 @@ export default class BioGame {
         natural_bpm_source:  this.#naturalBpmSource,   // baseline | fallback | manual | default
         baseline_bpm:        this.#baselineBpm,        // Resting-baseline average ('' = none found)
         bpm_profile:         this.#bpmProfile,         // child | adult — valid range for baseline_bpm
-        bpm_profile_range:   CONFIG.NATURAL_BPM_PROFILES[this.#bpmProfile].range.join('-'),   // e.g. 16-20
+        bpm_profile_range:   CONFIG.NATURAL_BPM_PROFILES[this.#bpmProfile].range.join('-'),   // e.g. 12-16
         show_curve:          this.#showCurve,
         calibration_secs:    this.#calibrationSecs,
         post_calibration:    this.#postCalibration,   // post-calibration after the last game (same length)
@@ -652,11 +652,18 @@ export default class BioGame {
     const bpm   = this.#activeBpm;
     const speed = this.#scrollSpeed;
 
+    // Each star belongs to one fixed moment on the target curve (`targetT`,
+    // block time), set when it spawns: its height is the curve's value then,
+    // and it reaches the avatar exactly then. Its x is derived from the time
+    // left and the current scroll speed — so a speed change (collect/miss)
+    // shifts stars sideways a little, never up or down, and never changes
+    // when they arrive (the target rhythm stays exact; `targetY` matches).
     if (blockTime >= this.#nextSpawnTime) {
-      const tOffAtRightEdge = (1.0 - CONFIG.AVATAR_X_RATIO) / speed;
+      const targetT = blockTime + (1.0 - CONFIG.AVATAR_X_RATIO) / speed;
       this.#items.push({
+        targetT,
         xRatio:    1.0,
-        normY:     targetCurveY(blockTime + tOffAtRightEdge, bpm),
+        normY:     targetCurveY(targetT, bpm),
         checked:   false,
         collected: false,
         missed:    false,
@@ -667,13 +674,10 @@ export default class BioGame {
     }
 
     for (const item of this.#items) {
-      item.xRatio -= speed * dt;
+      item.xRatio = CONFIG.AVATAR_X_RATIO + (item.targetT - blockTime) * speed;
 
       if (!item.checked) {
-        const tOff = (item.xRatio - CONFIG.AVATAR_X_RATIO) / speed;
-        item.normY = targetCurveY(blockTime + tOff, bpm);
-
-        if (item.xRatio <= CONFIG.AVATAR_X_RATIO) {
+        if (blockTime >= item.targetT) {
           item.checked = true;
           if (Math.abs(item.normY - this.#avatarNormY) < this.#hitRadius) {
             this.#collectItem(item, blockTime);
