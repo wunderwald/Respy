@@ -795,7 +795,7 @@ if (frontend === 'ibreath') {
     </span>
     <span id="bg-natural-bpm-wrap">
       <span class="label">natural BPM</span>
-      <input id="bg-natural-bpm" type="number" min="4" max="20" step="0.5"
+      <input id="bg-natural-bpm" type="number" min="${BG.NATURAL_BPM_INPUT_RANGE[0]}" max="${BG.NATURAL_BPM_INPUT_RANGE[1]}" step="0.1"
              value="${BG.NATURAL_BPM_PROFILES[BG.NATURAL_BPM_PROFILE].defaultBpm}" style="width:46px" />
       <select id="bg-bpm-profile" class="stream-select" title="Valid range for the baseline estimate, and the default used otherwise">
         ${Object.entries(BG.NATURAL_BPM_PROFILES).map(([key, p]) =>
@@ -867,6 +867,7 @@ if (frontend === 'ibreath') {
   bgNatBpmWrap.style.display = NATURAL_BPM_GROUPS.includes(BG.GROUP) ? '' : 'none';
   bgGroupEl.addEventListener('change', () => {
     bgNatBpmWrap.style.display = NATURAL_BPM_GROUPS.includes(bgGroupEl.value) ? '' : 'none';
+    bgApplyStart();   // an invalid BPM field only blocks Start in the natural group
   });
 
   // ── Baseline BPM auto-load ────────────────────────────────────────────────────
@@ -887,14 +888,21 @@ if (frontend === 'ibreath') {
   // old value — the default — and the lookup filled in the estimate *after*
   // the game had started.) Results for an outdated code are dropped, and
   // once the session has started the field never changes again.
-  const WARN_COLOR = 'rgba(255,190,60,0.95)';
+  const WARN_COLOR  = 'rgba(255,190,60,0.95)';
+  const ERROR_COLOR = 'rgba(255,110,110,0.95)';
   let bpmSource   = 'default';
   let baselineBpm = '';
   let bgHudStartEnabled = false;
   let bgLocked          = false;
   let bpmLookupSeq      = 0;
   let bpmLookupPending  = true;    // the initial lookup below
-  const bgApplyStart = () => bgSubjectCheck.setStartEnabled(bgHudStartEnabled && !bpmLookupPending);
+  // The field's hard limits (BG.NATURAL_BPM_INPUT_RANGE): outside them, or
+  // empty, Start is disabled — but only in the natural group, the only one
+  // that uses the field.
+  const [BPM_INPUT_MIN, BPM_INPUT_MAX] = BG.NATURAL_BPM_INPUT_RANGE;
+  const inInputRange = (v) => Number.isFinite(v) && v >= BPM_INPUT_MIN && v <= BPM_INPUT_MAX;
+  const bpmFieldOk   = () => !NATURAL_BPM_GROUPS.includes(bgGroupEl.value) || inInputRange(parseFloat(bgNatBpmEl.value));
+  const bgApplyStart = () => bgSubjectCheck.setStartEnabled(bgHudStartEnabled && !bpmLookupPending && bpmFieldOk());
   const setBpmPending = (v) => { bpmLookupPending = v; bgApplyStart(); };
 
   // Age profile (the "BPM range" switch): which estimates count as valid,
@@ -959,18 +967,25 @@ if (frontend === 'ibreath') {
     bgBpmSrcEl.style.color = 'rgba(100,220,130,0.9)';
   }
 
-  // Typing a value overrides whatever was loaded (a value outside the
-  // profile's range is allowed, but flagged).
+  // Typing a value overrides whatever was loaded. A value outside the
+  // profile's range is allowed, but flagged; one outside the field's hard
+  // limits (or none) disables Start.
   bgNatBpmEl.addEventListener('input', () => {
     bpmSource = 'manual';
     const v = parseFloat(bgNatBpmEl.value);
     const base = baselineBpm === ''
       ? 'entered manually'
       : `entered manually (${RESTING.label} baseline avg ${baselineBpm.toFixed(1)} BPM)`;
-    const out = Number.isFinite(v) && !inProfileRange(v);
-    bgBpmSrcEl.textContent   = out ? `⚠ ${base} — outside ${rangeText()}` : base;
-    bgBpmSrcEl.style.color   = out ? WARN_COLOR : '';
+    if (!inInputRange(v)) {
+      bgBpmSrcEl.textContent = `⚠ enter ${BPM_INPUT_MIN}–${BPM_INPUT_MAX} BPM to start`;
+      bgBpmSrcEl.style.color = ERROR_COLOR;
+    } else {
+      const out = !inProfileRange(v);
+      bgBpmSrcEl.textContent = out ? `⚠ ${base} — outside ${rangeText()}` : base;
+      bgBpmSrcEl.style.color = out ? WARN_COLOR : '';
+    }
     bgBpmSrcEl.style.opacity = '';
+    bgApplyStart();
   });
 
   // Flipping the profile re-checks the current subject's estimates against
@@ -1040,6 +1055,7 @@ if (frontend === 'ibreath') {
   bgStartBtn.addEventListener('click', () => {
     if (!bgSubjectCheck.isValid()) return;   // the hint under the subject field says why
     if (bpmLookupPending) return;            // baseline lookup for this code still running
+    if (!bpmFieldOk()) return;               // natural BPM missing or outside the field's limits
     window.api.frontend.sendAction({
       type:            'start',
       subjectCode:     bgSubjectCheck.code(),
