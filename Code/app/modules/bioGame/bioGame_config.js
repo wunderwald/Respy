@@ -46,8 +46,7 @@ export const CONFIG = {
 
   // ── Avatar ───────────────────────────────────────────────────────────────
   AVATAR_X_RATIO:        0.20,  // fixed x as fraction of canvas width
-  AVATAR_SIZE_MIN:       0.10,  // height as fraction of canvas height (full inhale)
-  AVATAR_SIZE_MAX:       0.17,  // height as fraction of canvas height (full exhale)
+  // (The fish's size comes only from AVATAR_STRESS_SIZE_MIN/MAX below.)
   // Nose tilt follows the fish's vertical speed, eased with this time
   // constant. Short, so the fish turns as soon as the breath turns (was 0.18).
   AVATAR_TILT_SECS:      0.05,
@@ -71,6 +70,9 @@ export const CONFIG = {
   ITEM_SIZE_RATIO:       0.045, // size as fraction of canvas height
   // Hit tolerance = avatar's current (stress-scaled) height fraction × HITBOX_SCALE,
   // so the hitbox grows/shrinks along with the avatar's on-screen size.
+  // Note: that tolerance is compared in normalized play-area units, and the
+  // play area is 0.8 × canvas height (renderer) — so on screen it is
+  // ±(0.8 × HITBOX_SCALE) = ±1.6 fish heights, not ±2.
   HITBOX_SCALE:          2.0,
 
   // ── Background ───────────────────────────────────────────────────────────
