@@ -22,7 +22,7 @@
  */
 
 import { createBreathFilter, StreamRate } from '../signal/breathFilter.js';
-import { RespCalibration, AdaptiveRange } from '../calibration/calibration.js';
+import { RespCalibration, CentreTracker } from '../calibration/calibration.js';
 import { MarkerStream }     from '../stream/markerStream.js';
 import { CONFIG, STATE, SLOW_BPM_GROUPS } from './bioGame_config.js';
 import { BioGameRenderer }  from './bioGame_renderer.js';
@@ -103,7 +103,7 @@ export default class BioGame {
   #postCalStart     = null;   // performance.now() at its start
   #calFailed        = false;
   #normRange        = [0, 1];
-  #rangeTracker     = null;   // AdaptiveRange — follows drift after calibration (RANGE_ADAPT)
+  #rangeTracker     = null;   // CentreTracker — moves the fixed-span range with drift (RANGE_FOLLOW_CENTRE)
 
   // ── Avatar state ──────────────────────────────────────────────────────────
   #avatarNormY     = 0.5;
@@ -337,11 +337,12 @@ export default class BioGame {
     this.#calibration.start();
     this.#calFailed = false;
     // Collects from calibration on, so its window is already full once seeded.
-    this.#rangeTracker = CONFIG.RANGE_ADAPT
-      ? new AdaptiveRange({
-          windowSecs:       CONFIG.RANGE_WINDOW_SECS,
-          timeConstantSecs: CONFIG.RANGE_TIME_CONSTANT_SECS,
-          minSpanFraction:  CONFIG.RANGE_MIN_SPAN_FRACTION,
+    // Window and easing scale with the curve's period (one breath).
+    const period = 60 / this.#activeBpm;
+    this.#rangeTracker = CONFIG.RANGE_FOLLOW_CENTRE
+      ? new CentreTracker({
+          windowSecs:       CONFIG.RANGE_CENTRE_WINDOW_PERIODS * period,
+          timeConstantSecs: CONFIG.RANGE_CENTRE_TIME_CONSTANT_PERIODS * period,
         })
       : null;
 
@@ -370,13 +371,19 @@ export default class BioGame {
   }
 
   #completeCalibration(range, { fromData = true } = {}) {
-    this.#normRange = [...range];
-    this.#rangeTracker?.seed(range, { fromData });
+    // The game's range: the calibrated span × the depth factor (see
+    // #depthFactor), fixed for the session; only its centre follows drift.
+    const centre = (range[0] + range[1]) / 2;
+    const span   = (range[1] - range[0]) * this.#depthFactor;
+    this.#normRange = [centre - span / 2, centre + span / 2];
+    this.#rangeTracker?.seed(centre, span);
     // Calibration outcome in eventData.csv (the markers alone are lost if the
-    // marker stream was down).
+    // marker stream was down), then the range the game starts from.
     this.#csv.appendEvent('', fromData ? 'calibration_complete' : 'calibration_default_used',
       range[0].toFixed(6), range[1].toFixed(6));
-    console.log(`[BioGame] norm range: [${range[0].toFixed(3)}, ${range[1].toFixed(3)}]`);
+    this.#csv.appendEvent('', 'game_range', this.#normRange[0].toFixed(6), this.#normRange[1].toFixed(6));
+    console.log(`[BioGame] calibrated range: [${range[0].toFixed(3)}, ${range[1].toFixed(3)}], ` +
+      `game range: [${this.#normRange[0].toFixed(3)}, ${this.#normRange[1].toFixed(3)}] (depth factor ${this.#depthFactor.toFixed(2)})`);
 
     // Explain the game; Space/Next then starts the countdown to game 1.
     this.#state = STATE.INSTRUCTIONS_TASK;

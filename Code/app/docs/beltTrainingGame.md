@@ -134,7 +134,7 @@ Written to `output_data/belt_training_game/<subjectCode>/`:
 
 ## Implementation notes
 
-- Calibration and range-adaptation (`RespCalibration`, `AdaptiveRange`) are the same classes BioGame uses, with the same config fields (`RANGE_ADAPT`, `RANGE_WINDOW_SECS`, etc.) — see [calibration.md](calibration.md).
+- Calibration (`RespCalibration`) is the same class BioGame uses; range adaptation uses `AdaptiveRange` (config fields `RANGE_ADAPT`, `RANGE_WINDOW_SECS`, etc.), as iBreath does — BioGame instead uses `CentreTracker` (fixed span). See [calibration.md](calibration.md).
 - Visuals (background texture, fish sprite) are drawn via the shared [`SceneRenderer`](../modules/bioGame/sceneRenderer.js), also used by BioGame's renderer — changes to the ocean scenery or fish sprite apply to both frontends automatically.
 - Sound reuses BioGame's ocean soundscape as-is via [`BioGameSound`](../modules/bioGame/bioGame_sound.js): a steady ambience loop plus a noise layer whose volume tracks the live breath signal in real time (`setNoiseLevel`). It spans the whole trial — starting when the first training phase begins, fading out when the test phase ends (or on Abort) — so it keeps playing through the brief countdowns between the phases. Volumes/fades are in [`bioGame_sound_config.js`](../modules/bioGame/bioGame_sound_config.js); the curve-cue/collect sounds from BioGame aren't used here, since there are no items or a target curve.
 - All config is in [`beltTrainingGame_config.js`](../modules/beltTrainingGame/beltTrainingGame_config.js).

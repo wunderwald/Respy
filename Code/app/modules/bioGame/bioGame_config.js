@@ -47,13 +47,18 @@ export const CONFIG = {
   // TODO: measure real min/max from pilot recordings and replace these placeholders
   DEFAULT_CAL_RANGE:     [0.2, 0.8],  // used if the experimenter chooses "use default" after a failed calibration
 
-  // ── Range adaptation ─────────────────────────────────────────────────────
-  // Follows drift in the signal's range after calibration (see AdaptiveRange
-  // in calibration.js). Applied continuously during play.
-  RANGE_ADAPT:              true,  // false = keep the calibrated range for the whole session
-  RANGE_WINDOW_SECS:        60,    // rolling window the 5th/95th percentiles are taken over
-  RANGE_TIME_CONSTANT_SECS: 10,    // how quickly the range follows that window
-  RANGE_MIN_SPAN_FRACTION:  0.3,   // range never narrows below this fraction of the calibrated span
+  // ── Signal range ─────────────────────────────────────────────────────────
+  // The breath range mapped onto the play area (bottom → top):
+  //   span   = calibrated span × depth factor (MAX_DEPTH_FACTOR above), fixed
+  //            for the session — the breath depth the game asks for never
+  //            follows what the participant does;
+  //   centre = follows slow drift of the signal (belt slip, posture): the
+  //            midpoint of the 5th/95th percentiles over the last
+  //            RANGE_CENTRE_WINDOW_PERIODS curve periods, eased with
+  //            RANGE_CENTRE_TIME_CONSTANT_PERIODS (CentreTracker in calibration.js).
+  RANGE_FOLLOW_CENTRE:                true,  // false = keep the calibrated centre for the whole session
+  RANGE_CENTRE_WINDOW_PERIODS:        1.5,   // window length, in curve periods (≥ 1 breath)
+  RANGE_CENTRE_TIME_CONSTANT_PERIODS: 0.25,  // easing time constant, in curve periods
 
   // ── Avatar ───────────────────────────────────────────────────────────────
   AVATAR_X_RATIO:        0.20,  // fixed x as fraction of canvas width

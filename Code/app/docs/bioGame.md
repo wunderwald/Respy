@@ -76,6 +76,8 @@ Every task asks for about the participant's **resting ventilation** (air per min
 | Adult | 6 / 12 | 2.0 | 50 % |
 | Adult | 6 / 15 and faster | 2.5 (cap) | 40 % |
 
+**Signal range.** The breath range mapped onto the play area has a **fixed span: calibrated span × depth factor**, so the depth the game asks for stays put; with the adaptive range used before, deeper breathing widened the range, which then asked for still deeper breaths. Only the range's **centre** follows slow drift (belt slip, posture): the midpoint of the 5th / 95th percentiles over the last 1.5 curve periods, eased with a quarter period ([CentreTracker](calibration.md#centretracker); `RANGE_FOLLOW_CENTRE`, `RANGE_CENTRE_WINDOW_PERIODS`, `RANGE_CENTRE_TIME_CONSTANT_PERIODS`). The curve's full height is 90 % of the span, so it asks for 0.9 × calibrated span × depth factor in the slow tasks and 0.9 × calibrated span in Control. The range the game starts from is recorded as `game_range` (next to `calibration_complete`); `normMin` / `normMax` in the frame data show it frame by frame.
+
 The curve formula is shared by the stars, the logged `targetY` and the dashed overlay ([targetCurve.js](../modules/bioGame/targetCurve.js)).
 
 ---
@@ -152,7 +154,7 @@ One row per simulation frame (`SIM_FPS`, 60 per second) during game N.
 | `breathRaw` | Raw LSL sample |
 | `breathSmoothed` | Sample after the [breath filter](signal.md#breath-filter) (low-latency low-pass) |
 | `breathNorm` | Normalized to the current signal range, `[0, 1]` |
-| `normMin`, `normMax` | Signal range (native units) used for `breathNorm` at this frame — calibrated, then drift-tracked (`RANGE_ADAPT`, see [calibration](calibration.md#adaptiverange)) |
+| `normMin`, `normMax` | Signal range (native units) used for `breathNorm` at this frame — fixed span (calibrated span × depth factor), centre drift-tracked (see [Breath depth](#breath-depth)) |
 | `avatarY` | Avatar vertical position `[0 = bottom, 1 = top]` |
 | `targetY` | Target curve value at this frame (includes the curve height — see [Breath depth](#breath-depth)) |
 | `itemCount` | Items currently on screen (not yet passed the avatar) |
@@ -170,7 +172,7 @@ Session settings rows: `post_calibration` (`true` / `false` — the **Post-calib
 |---|---|
 | `timestamp` | ISO-8601 wall-clock time |
 | `blockIndex` | 1 / 2 / … (1-based); empty for session-level rows (`session_start`, `setting`, calibration) |
-| `event` | `session_start`, `setting` (session settings, written right after `session_start`: value1 = name, value2 = value; a later `setting` row with the same name = changed mid-session), `calibration_complete` / `calibration_default_used` (value1 = range min, value2 = max), `calibration_failed`, `post_calibration_complete` (post-calibration's range: value1 = min, value2 = max) / `post_calibration_no_range` (no samples or a flat signal), `item_collect`, `item_miss`, `block_end`, `block_abort`, `frame_drop_warning`, `frame_drop_recovered`, `session_closed` |
+| `event` | `session_start`, `setting` (session settings, written right after `session_start`: value1 = name, value2 = value; a later `setting` row with the same name = changed mid-session), `calibration_complete` / `calibration_default_used` (value1 = range min, value2 = max), `game_range` (right after it: the range the game starts from — calibrated span × depth factor around the calibrated centre; value1 = min, value2 = max), `calibration_failed`, `post_calibration_complete` (post-calibration's range: value1 = min, value2 = max) / `post_calibration_no_range` (no samples or a flat signal), `item_collect`, `item_miss`, `block_end`, `block_abort`, `frame_drop_warning`, `frame_drop_recovered`, `session_closed` |
 | `value1` | Score at collect / block end — group for `session_start` — render ratio (0–1) for `frame_drop_*` — state the window was closed in for `session_closed` |
 | `value2` | Block time in seconds at the event — scene for `session_start` |
 

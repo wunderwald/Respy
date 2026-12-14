@@ -235,6 +235,123 @@ export class AdaptiveRange {
 }
 
 /**
+ * A range of fixed span whose centre follows slow drift of the signal
+ * (belt slip, posture changes) — the span itself never changes, so the
+ * breath depth that fills the range stays what it was set to.
+ *
+ * Keeps a short rolling window of recent samples (decimated to one every
+ * `sampleIntervalMs`), and every `updateSecs` takes the midpoint of the
+ * window's lower/upper percentiles as the target centre, easing toward it
+ * with `timeConstantSecs` (0 = jump). With a window of at least one breath,
+ * the midpoint doesn't depend on where in the breath the window starts, and
+ * an asymmetric breath (e.g. a long pause at the bottom) doesn't pull it the
+ * way a plain average would.
+ *
+ * Unlike AdaptiveRange (which also follows the span, and so lets the range —
+ * and the breath depth that fills it — grow with the participant's breathing),
+ * this is meant for tasks that ask for a set breath depth.
+ *
+ * Usage:
+ *   const tracker = new CentreTracker({ windowSecs: 9 });
+ *   tracker.push(performance.now(), value);   // every sample, from calibration on
+ *   tracker.seed(centre, span);               // once calibration is done
+ *   tracker.range;                            // [centre − span/2, centre + span/2], or null before seed()
+ */
+export class CentreTracker {
+  #windowMs;
+  #lowerPercentile;
+  #upperPercentile;
+  #updateMs;
+  #alpha;
+  #sampleIntervalMs;
+
+  #times = [];
+  #values = [];
+  #head = 0;
+  #lastStored = -Infinity;
+  #lastUpdate = -Infinity;
+  #centre = null;
+  #span = null;
+
+  /**
+   * @param {object} opts
+   * @param {number} opts.windowSecs          Rolling window the percentiles are taken over (≥ one breath)
+   * @param {number} [opts.timeConstantSecs]  How quickly the centre follows the window's midpoint (default 0 = at once)
+   * @param {number} [opts.lowerPercentile]   default 5
+   * @param {number} [opts.upperPercentile]   default 95
+   * @param {number} [opts.updateSecs]        How often the midpoint is recomputed (default 0.1)
+   * @param {number} [opts.sampleIntervalMs]  Decimation interval for stored samples (default 20)
+   */
+  constructor({
+    windowSecs, timeConstantSecs = 0, lowerPercentile = 5, upperPercentile = 95,
+    updateSecs = 0.1, sampleIntervalMs = 20,
+  } = {}) {
+    this.#windowMs = windowSecs * 1000;
+    this.#lowerPercentile = lowerPercentile;
+    this.#upperPercentile = upperPercentile;
+    this.#updateMs = updateSecs * 1000;
+    this.#alpha = timeConstantSecs > 0 ? 1 - Math.exp(-updateSecs / timeConstantSecs) : 1;
+    this.#sampleIntervalMs = sampleIntervalMs;
+  }
+
+  /**
+   * Set the starting centre and the (fixed) span, both in signal units.
+   * @param {number} centre
+   * @param {number} span
+   */
+  seed(centre, span) {
+    this.#centre = centre;
+    this.#span = span;
+  }
+
+  /** Record one sample; also moves the centre every `updateSecs` once seeded. */
+  push(now, value) {
+    if (!Number.isFinite(value)) return;
+
+    if (now - this.#lastStored >= this.#sampleIntervalMs) {
+      this.#times.push(now);
+      this.#values.push(value);
+      this.#lastStored = now;
+    }
+
+    const cutoff = now - this.#windowMs;
+    while (this.#head < this.#times.length && this.#times[this.#head] < cutoff) this.#head++;
+    if (this.#head > 1024 && this.#head * 2 > this.#times.length) {
+      this.#times = this.#times.slice(this.#head);
+      this.#values = this.#values.slice(this.#head);
+      this.#head = 0;
+    }
+
+    if (this.#centre != null && now - this.#lastUpdate >= this.#updateMs) {
+      this.#lastUpdate = now;
+      this.#update();
+    }
+  }
+
+  /** Current [min, max] — a copy — or null before seed(). */
+  get range() {
+    return this.#centre != null
+      ? [this.#centre - this.#span / 2, this.#centre + this.#span / 2]
+      : null;
+  }
+
+  #update() {
+    const n = this.#times.length - this.#head;
+    // Only a full window: a partial one may hold part of a breath, whose
+    // midpoint is off-centre. (Samples are collected from calibration on, so
+    // the window is normally full long before the game starts.)
+    if (n < 2 || this.#times[this.#times.length - 1] - this.#times[this.#head] < this.#windowMs * 0.95) return;
+
+    const sorted = Float64Array.from(this.#values.slice(this.#head)).sort();
+    const lo = percentile(sorted, this.#lowerPercentile);
+    const hi = percentile(sorted, this.#upperPercentile);
+    if (isFlat(lo, hi)) return;
+
+    this.#centre += this.#alpha * ((lo + hi) / 2 - this.#centre);
+  }
+}
+
+/**
  * True when the range is no real signal: empty, inverted, or — after
  * floating-point rounding in the smoother — a span of a millionth of the
  * values' size or less (e.g. a disconnected belt streaming a constant, which

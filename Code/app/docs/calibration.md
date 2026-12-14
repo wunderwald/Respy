@@ -108,7 +108,44 @@ tracker.range;                             // current [min, max] (a copy), or nu
   `seed()` is called.
 
 Used by [iBreath](ibreath.md) (range snapshotted at each trial start, fixed
-for the trial) and [bioGame](bioGame.md) (applied continuously during play).
-Both expose `RANGE_ADAPT` / `RANGE_WINDOW_SECS` / `RANGE_TIME_CONSTANT_SECS` /
+for the trial) and the [belt-training game](beltTrainingGame.md). Both expose
+`RANGE_ADAPT` / `RANGE_WINDOW_SECS` / `RANGE_TIME_CONSTANT_SECS` /
 `RANGE_MIN_SPAN_FRACTION` in their config; `RANGE_ADAPT: false` keeps the
 calibrated range for the whole session.
+
+Because it follows the span too, the breath depth that fills the range
+follows the participant: breathing deeper widens the range, which then asks
+for deeper breaths. Tasks that ask for a set breath depth use
+[CentreTracker](#centretracker) instead.
+
+---
+
+### CentreTracker
+
+A range of **fixed span** whose **centre** follows slow drift (baseline
+wander, belt slipping). Keeps a short rolling window (decimated to one sample
+every 20 ms), takes the midpoint of its 5th / 95th percentiles every 0.1 s,
+and eases the centre toward it. The span never changes.
+
+```js
+import { CentreTracker } from './modules/calibration/calibration.js';
+
+const tracker = new CentreTracker({
+  windowSecs: 9,           // rolling window — at least one breath
+  timeConstantSecs: 1.5,   // easing (default 0 = follow at once)
+});
+
+tracker.push(performance.now(), value);    // every sample, from calibration start on
+tracker.seed(centre, span);                // once calibration is done
+tracker.range;                             // [centre − span/2, centre + span/2] (a copy), or null before seed()
+```
+
+- With a window of at least one breath, the midpoint doesn't depend on where
+  in the breath the window starts, and an asymmetric breath (a long pause at
+  the bottom) doesn't pull it the way a plain average would.
+- Only a full window moves the centre; pushing from calibration start on
+  means it's full long before the game starts.
+
+Used by [bioGame](bioGame.md#breath-depth): span = calibrated span × depth
+factor, window 1.5 and easing 0.25 curve periods (`RANGE_FOLLOW_CENTRE`,
+`RANGE_CENTRE_WINDOW_PERIODS`, `RANGE_CENTRE_TIME_CONSTANT_PERIODS`).
