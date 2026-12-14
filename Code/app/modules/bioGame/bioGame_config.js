@@ -2,15 +2,17 @@ export const CONFIG = {
   // ── Experiment ───────────────────────────────────────────────────────────
   SUBJECT_CODE:          'TEST',
   GROUP:                 'slow',   // 'slow' (Target) | 'natural' (Control) | 'regulation' (Regulation — same as 'slow')
-  // Natural group: the BPM comes from the subject's Resting baseline if its
-  // estimate lies within the selected age profile's `range`; otherwise
-  // (none found, or out of range — the experimenter UI then warns) the
-  // profile's `defaultBpm`. The experimenter's "BPM range" switch selects the
-  // profile; NATURAL_BPM_PROFILE is its initial setting.
-  NATURAL_BPM_PROFILE:   'child',
-  NATURAL_BPM_PROFILES: {
-    child: { label: 'Child', range: [12, 16], defaultBpm: 14 },
-    adult: { label: 'Adult', range: [10, 20], defaultBpm: 14 },
+  // Age profiles (the experimenter's "age" switch; AGE_PROFILE is its
+  // initial setting):
+  //   slowBpm     the Target / Regulation curve's rate
+  //   range       valid natural BPM: the subject's Resting-baseline estimate
+  //               is used if it lies inside; otherwise (none found, or out of
+  //               range — the experimenter UI then warns) `defaultBpm`
+  //   defaultBpm  natural BPM when no usable estimate exists
+  AGE_PROFILE:           'child',
+  AGE_PROFILES: {
+    child: { label: 'Child', slowBpm: 10, range: [12, 16], defaultBpm: 14 },
+    adult: { label: 'Adult', slowBpm: 6,  range: [10, 20], defaultBpm: 14 },
   },
   // Hard limits of the natural-BPM field: a typed value outside the profile's
   // `range` (but inside these) is allowed with a warning; outside these (or
@@ -44,9 +46,6 @@ export const CONFIG = {
   RANGE_WINDOW_SECS:        60,    // rolling window the 5th/95th percentiles are taken over
   RANGE_TIME_CONSTANT_SECS: 10,    // how quickly the range follows that window
   RANGE_MIN_SPAN_FRACTION:  0.3,   // range never narrows below this fraction of the calibrated span
-
-  // ── Breath target ────────────────────────────────────────────────────────
-  SLOW_BPM:              10,
 
   // ── Avatar ───────────────────────────────────────────────────────────────
   AVATAR_X_RATIO:        0.20,  // fixed x as fraction of canvas width
@@ -110,7 +109,7 @@ export const STATE = {
   DONE:         'done',
 };
 
-// Groups that follow the slow SLOW_BPM curve, and those that breathe at the
+// Groups that follow the slow curve (the age profile's slowBpm), and those that breathe at the
 // subject's natural BPM. 'regulation' works exactly like 'slow' (Target) — only
 // the name differs, and it is recorded as such in the data.
 export const SLOW_BPM_GROUPS    = ['slow', 'regulation'];

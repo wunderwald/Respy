@@ -58,8 +58,8 @@ export default class BioGame {
   // ── Experiment settings (overridden by experimenter on start) ─────────────
   #subjectCode      = CONFIG.SUBJECT_CODE;
   #group            = CONFIG.GROUP;
-  #bpmProfile       = CONFIG.NATURAL_BPM_PROFILE;   // 'child' | 'adult' — the experimenter's "BPM range" switch
-  #naturalBpm       = CONFIG.NATURAL_BPM_PROFILES[CONFIG.NATURAL_BPM_PROFILE].defaultBpm;
+  #bpmProfile       = CONFIG.AGE_PROFILE;   // 'child' | 'adult' — the experimenter's "age" switch
+  #naturalBpm       = CONFIG.AGE_PROFILES[CONFIG.AGE_PROFILE].defaultBpm;
   #naturalBpmSource = 'default';   // where the natural BPM came from (see experimenter.js)
   #baselineBpm      = '';          // averaged Resting-baseline estimate, '' = none
   #showCurve        = CONFIG.SHOW_CURVE;
@@ -141,8 +141,12 @@ export default class BioGame {
   // ── Derived ───────────────────────────────────────────────────────────────
 
   get #activeBpm() {
-    // 'slow' (Target) and 'regulation' both use SLOW_BPM; 'natural' (Control) the natural BPM.
-    return SLOW_BPM_GROUPS.includes(this.#group) ? CONFIG.SLOW_BPM : this.#naturalBpm;
+    // 'slow' (Target) and 'regulation' both use the age profile's slow BPM; 'natural' (Control) the natural BPM.
+    return SLOW_BPM_GROUPS.includes(this.#group) ? this.#slowBpm : this.#naturalBpm;
+  }
+
+  get #slowBpm() {
+    return CONFIG.AGE_PROFILES[this.#bpmProfile].slowBpm;
   }
 
   // 1-based game number — used for everything written to markers and CSVs
@@ -235,7 +239,7 @@ export default class BioGame {
         if (group           !== undefined) this.#group           = group;
         if (naturalBpm      !== undefined) this.#naturalBpm      = naturalBpm;
         if (naturalBpmSource !== undefined) this.#naturalBpmSource = naturalBpmSource;
-        if (bpmProfile in CONFIG.NATURAL_BPM_PROFILES) this.#bpmProfile = bpmProfile;
+        if (bpmProfile in CONFIG.AGE_PROFILES) this.#bpmProfile = bpmProfile;
         if (baselineBpm     !== undefined) this.#baselineBpm     = baselineBpm;
         if (showCurve       !== undefined) this.#showCurve       = showCurve;
         if (calibrationSecs !== undefined) this.#calibrationSecs = calibrationSecs;
@@ -284,11 +288,12 @@ export default class BioGame {
     this.#csv = new BioGameCSV(
       this.#subjectCode, this.#group, SCENE.id,
       {
-        target_bpm:          this.#activeBpm,   // SLOW_BPM (slow / regulation) or the entered natural BPM (natural)
+        target_bpm:          this.#activeBpm,   // slow_bpm (slow / regulation) or the entered natural BPM (natural)
+        slow_bpm:            this.#slowBpm,     // the age profile's slow rate (also recorded in the natural group)
         natural_bpm_source:  this.#naturalBpmSource,   // baseline | fallback | manual | default
         baseline_bpm:        this.#baselineBpm,        // Resting-baseline average ('' = none found)
-        bpm_profile:         this.#bpmProfile,         // child | adult — valid range for baseline_bpm
-        bpm_profile_range:   CONFIG.NATURAL_BPM_PROFILES[this.#bpmProfile].range.join('-'),   // e.g. 12-16
+        bpm_profile:         this.#bpmProfile,         // child | adult — the age switch: slow_bpm and the valid range for baseline_bpm
+        bpm_profile_range:   CONFIG.AGE_PROFILES[this.#bpmProfile].range.join('-'),   // e.g. 12-16
         show_curve:          this.#showCurve,
         calibration_secs:    this.#calibrationSecs,
         post_calibration:    this.#postCalibration,   // post-calibration after the last game (same length)

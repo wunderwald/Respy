@@ -788,19 +788,22 @@ if (frontend === 'ibreath') {
     <span>
       <span class="label">group</span>
       <select id="bg-group" class="stream-select">
-        <option value="slow">Target (slow ${BG.SLOW_BPM} BPM)</option>
+        <option value="slow">Target (slow ${BG.AGE_PROFILES[BG.AGE_PROFILE].slowBpm} BPM)</option>
         <option value="natural">Control (natural)</option>
-        <option value="regulation">Regulation (slow ${BG.SLOW_BPM} BPM)</option>
+        <option value="regulation">Regulation (slow ${BG.AGE_PROFILES[BG.AGE_PROFILE].slowBpm} BPM)</option>
+      </select>
+    </span>
+    <span>
+      <span class="label">age</span>
+      <select id="bg-bpm-profile" class="stream-select" title="Age profile: the slow curve's rate, the valid range for the baseline estimate, and the natural BPM used otherwise">
+        ${Object.entries(BG.AGE_PROFILES).map(([key, p]) =>
+          `<option value="${key}" ${key === BG.AGE_PROFILE ? 'selected' : ''}>${p.label} (slow ${p.slowBpm} · natural ${p.range[0]}–${p.range[1]})</option>`).join('')}
       </select>
     </span>
     <span id="bg-natural-bpm-wrap">
       <span class="label">natural BPM</span>
       <input id="bg-natural-bpm" type="number" min="${BG.NATURAL_BPM_INPUT_RANGE[0]}" max="${BG.NATURAL_BPM_INPUT_RANGE[1]}" step="0.1"
-             value="${BG.NATURAL_BPM_PROFILES[BG.NATURAL_BPM_PROFILE].defaultBpm}" style="width:46px" />
-      <select id="bg-bpm-profile" class="stream-select" title="Valid range for the baseline estimate, and the default used otherwise">
-        ${Object.entries(BG.NATURAL_BPM_PROFILES).map(([key, p]) =>
-          `<option value="${key}" ${key === BG.NATURAL_BPM_PROFILE ? 'selected' : ''}>${p.label} (${p.range[0]}–${p.range[1]})</option>`).join('')}
-      </select>
+             value="${BG.AGE_PROFILES[BG.AGE_PROFILE].defaultBpm}" style="width:46px" />
       <span id="bg-bpm-source" style="font-size:11px;opacity:0.5">—</span>
     </span>
     <span>
@@ -875,7 +878,7 @@ if (frontend === 'ibreath') {
   // Natural breathing rate = the subject's *Resting* baseline estimates (see
   // modules/baseline/baselineFiles.js — shared with the baseline writer).
   // An average outside the selected age profile's range (child / adult —
-  // BG.NATURAL_BPM_PROFILES) is not used: the field gets that profile's
+  // BG.AGE_PROFILES) is not used: the field gets that profile's
   // default (same value as with no baseline at all) and an amber warning
   // says so.
   //
@@ -905,9 +908,9 @@ if (frontend === 'ibreath') {
   const bgApplyStart = () => bgSubjectCheck.setStartEnabled(bgHudStartEnabled && !bpmLookupPending && bpmFieldOk());
   const setBpmPending = (v) => { bpmLookupPending = v; bgApplyStart(); };
 
-  // Age profile (the "BPM range" switch): which estimates count as valid,
-  // and the default used otherwise — BG.NATURAL_BPM_PROFILES.
-  const bpmProfile = () => BG.NATURAL_BPM_PROFILES[bgBpmProfileEl.value] ?? BG.NATURAL_BPM_PROFILES[BG.NATURAL_BPM_PROFILE];
+  // Age profile (the "age" switch): the slow curve's rate, which estimates
+  // count as valid, and the default used otherwise — BG.AGE_PROFILES.
+  const bpmProfile = () => BG.AGE_PROFILES[bgBpmProfileEl.value] ?? BG.AGE_PROFILES[BG.AGE_PROFILE];
   const inProfileRange = (v) => Number.isFinite(v) && v >= bpmProfile().range[0] && v <= bpmProfile().range[1];
   const rangeText = () => `${bpmProfile().range[0]}–${bpmProfile().range[1]}`;
 
@@ -990,7 +993,15 @@ if (frontend === 'ibreath') {
 
   // Flipping the profile re-checks the current subject's estimates against
   // the new range (re-reads them; Start waits meanwhile).
+  // The task list shows the profile's slow rate.
+  const showSlowBpm = () => {
+    for (const opt of bgGroupEl.options) {
+      if (opt.value === 'slow')       opt.textContent = `Target (slow ${bpmProfile().slowBpm} BPM)`;
+      if (opt.value === 'regulation') opt.textContent = `Regulation (slow ${bpmProfile().slowBpm} BPM)`;
+    }
+  };
   bgBpmProfileEl.addEventListener('change', () => {
+    showSlowBpm();
     if (bgLocked) return;
     clearTimeout(bpmLoadTimer);
     tryLoadBaseline(bgSubjectEl.value.trim() || 'TEST');
