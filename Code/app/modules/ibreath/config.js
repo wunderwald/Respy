@@ -29,7 +29,7 @@ export const CONFIG = {
   // Trial timing
   // Trial count and duration: defaults for the experimenter's "trials" and
   // "trial secs" fields (a preset's numTrials / trialDurationSecs fill them).
-  MAX_NUM_TRIALS: 30,
+  MAX_NUM_TRIALS: 28,
   TRIAL_DURATION_SECS: 10, // seconds the fish is shown; the response window comes on top
 
   // Inattention check (only with eye tracking on): after the first
@@ -64,7 +64,7 @@ export const CONFIG = {
   // Response window: an arrow key answers and moves on right away; no
   // answer within RESPONSE_TIMEOUT_SECS → 'timeout'. Default for the
   // experimenter's "response secs" field (a preset's responseTimeoutSecs fills it).
-  RESPONSE_TIMEOUT_SECS: 5,
+  RESPONSE_TIMEOUT_SECS: 7,
   RESPONSE_LEFT_COLOR:  '#b07cff',  // purple — left arrow (←)
   RESPONSE_RIGHT_COLOR: '#ff9a3c',  // orange — right arrow (→)
 
