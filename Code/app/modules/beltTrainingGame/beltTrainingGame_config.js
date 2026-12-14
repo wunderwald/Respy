@@ -25,9 +25,8 @@ export const CONFIG = {
   RANGE_MIN_SPAN_FRACTION:  0.3,
 
   // ── Phase timing ─────────────────────────────────────────────────────────
-
-  APPROACH_DURATION_MS:    4000,  // spawn → target zone (halved from the original 8000ms)
-  TARGET_AREA_DURATION_MS: 3000,  // crossing the target zone
+  APPROACH_DURATION_MS:    4000,  // spawn → target zone
+  TARGET_AREA_DURATION_MS: 2000,  // crossing the target zone
   EXIT_DURATION_MS:        1500,  // target zone → off-screen
   COUNTDOWN_SECS:          3.75,  // 3-2-1-GO before each phase (3 + 2 + 1 + GO! each 1s, GO 0.75s)
 
