@@ -55,13 +55,6 @@ server, and `lls`/`lcd` are on your computer.
   existing files and leaves `api/config.php` alone. `ls -la api` must list
   `.htaccess`, `config.php` and `runs.php`. (`ls` shows only one folder at a
   time.)
-- [ ] **Optional: delete leftovers on the server.**
-  - Every build creates new file names in `assets/`, and old ones are never
-    deleted. They do no harm, but to clean up, run `sftp> rm assets/*`
-    before `put -r dist/* .`.
-  - If an earlier build was ever uploaded, remove its pages:
-    `sftp> rm trainingGame.html`, `rm trainingGameControl.html`,
-    `rm chromeDinoGame.html`.
 
 ### Checks after deploying
 
