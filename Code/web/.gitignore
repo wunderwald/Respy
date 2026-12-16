@@ -24,3 +24,5 @@ dist-ssr
 *.sw?
 
 .env
+# Filled-in endpoint config (database password) — upload as api/config.php
+server/config.php

@@ -10,16 +10,35 @@
 
 import { putPending, removePending, listPending, countPending } from './pendingStore.js';
 
-/** Configured in .env (VITE_DATA_API_URL) — see the comment there. */
-export const DATA_API_URL = import.meta.env.VITE_DATA_API_URL ?? '';
+/**
+ * Configured in .env (VITE_DATA_API_URL) — see the comment there. Default:
+ * api/runs.php relative to the site root, i.e. the PHP endpoint deployed
+ * with the games on the same webspace (public/api/runs.php → dist/api/runs.php).
+ */
+export const DATA_API_URL = import.meta.env.VITE_DATA_API_URL || 'api/runs.php';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const AUTO_FLUSH_INTERVAL_MS = 60_000;
 
-/** False while the URL is empty or still the *.invalid placeholder. */
+// The site root: where the menu's index.html, the game folders (river/,
+// river_tap/) and api/ live. Pages sit at different depths, so a relative
+// endpoint can't be resolved against the page. The built JavaScript always
+// sits in <root>/assets/, so the root is one level above this module —
+// whether the site is at the domain root or in a subfolder. (Dev server:
+// modules are served from /src/..., the root is simply /.)
+const SITE_ROOT = import.meta.env.DEV
+  ? new URL('/', window.location.href)
+  : new URL('../', import.meta.url);
+
+/** Absolute endpoint URL (relative values resolve against the site root). */
+function endpointUrl() {
+  return new URL(DATA_API_URL, SITE_ROOT);
+}
+
+/** False while the URL is unusable or a *.invalid placeholder. */
 export function isConfigured() {
   try {
-    return !!DATA_API_URL && !new URL(DATA_API_URL).hostname.endsWith('.invalid');
+    return !endpointUrl().hostname.endsWith('.invalid');
   } catch {
     return false;
   }
@@ -51,20 +70,29 @@ async function notify() {
 // ── upload ──────────────────────────────────────────────────────────────────
 
 /**
- * POST one document. 2xx (and 409 "already stored") = done.
+ * POST one document. Done only when the endpoint confirms it in its JSON
+ * reply ({"status": "stored" | "duplicate"}), or answers 409 "already
+ * stored". A bare 2xx isn't enough: a webspace that doesn't run PHP would
+ * answer 200 with the script's source, and a run must never be dropped
+ * from the queue on that.
  * @returns {Promise<{ok: true} | {ok: false, retryable: boolean, error: string}>}
  */
 async function post(doc) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(DATA_API_URL, {
+    const res = await fetch(endpointUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(doc),
       signal: ctrl.signal,
     });
-    if (res.ok || res.status === 409) return { ok: true };
+    if (res.status === 409) return { ok: true };
+    if (res.ok) {
+      const reply = await res.json().catch(() => null);
+      if (reply?.status === 'stored' || reply?.status === 'duplicate') return { ok: true };
+      return { ok: false, retryable: true, error: 'unexpected server reply (is PHP running?)' };
+    }
     // 4xx other than timeout/rate-limit: this document is the problem —
     // keep it queued, but don't let it block the documents behind it.
     const retryable = res.status >= 500 || res.status === 408 || res.status === 429;

@@ -1,0 +1,5 @@
+# Never serve config.php (it holds the database password). PHP would run it
+# and output nothing anyway; this is a second safeguard.
+<Files "config.php">
+  Require all denied
+</Files>

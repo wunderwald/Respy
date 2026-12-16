@@ -10,9 +10,8 @@ import './launcher.css';
 // `needsMic` games stay locked until microphone permission is granted here,
 // so the permission prompt never appears mid-game (or fails silently there).
 const GAMES = [
-  { href: 'trainingGame.html', label: 'River Crossing', needsMic: true },
-  { href: 'trainingGameControl.html', label: 'River Crossing (Tap)', needsMic: false },
-  { href: 'chromeDinoGame.html', label: 'Breath Runner', needsMic: true },
+  { href: 'river/', label: 'River Crossing', needsMic: true },
+  { href: 'river_tap/', label: 'River Crossing (Tap)', needsMic: false },
 ];
 
 // mic: 'checking' | 'requesting' | 'granted' | 'denied' | 'error'

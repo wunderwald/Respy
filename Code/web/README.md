@@ -1,6 +1,6 @@
 # web
 
-Browser/React counterpart to `../app`'s breath-training games — built for tablets, with no lab stream infrastructure. Each game runs standalone (mic permission + calibration handled in the browser, or no input device at all for the tap game) and can be built either together behind a launcher or as a single isolated static bundle for flashing one tablet.
+Browser/React counterpart to `../app`'s breath-training games — built for tablets, with no lab stream infrastructure. Each game runs standalone at its own sub-URL (mic permission + calibration handled in the browser, or no input device at all for the tap game), and finished runs are uploaded to a MySQL database.
 
 ## Setup
 
@@ -12,10 +12,18 @@ npm install
 
 ```bash
 npm run dev               # launcher — choose a game in the UI
-npm run dev:trainingGame         # River Crossing (breath)
-npm run dev:trainingGameControl  # River Crossing (Tap)
-npm run dev:chromeDinoGame       # Breath Runner
+npm run dev:river         # River Crossing (breath)   → /river/
+npm run dev:river_tap     # River Crossing (Tap)      → /river_tap/
 ```
+
+| URL | Page |
+|---|---|
+| `<url>/` | Menu: microphone check, game choice, upload status |
+| `<url>/river/` | River Crossing (breath) |
+| `<url>/river_tap/` | River Crossing (Tap) |
+| `<url>/api/runs.php` | Data endpoint |
+
+Each game is a folder with its own `index.html` (`river/index.html`, `river_tap/index.html`), so any web server serves it at that sub-URL. The usual Apache setup also redirects `<url>/river` (no trailing slash) to `<url>/river/`. The build uses relative paths, so the site works at a domain root or in a subfolder.
 
 `dev` and `preview` serve over **HTTPS** (self-signed cert via `@vitejs/plugin-basic-ssl`) and listen on the local network. Browsers only allow microphone access in a secure context — `http://localhost` qualifies, `http://<lan-ip>` does not — so a tablet must open the `https://<lan-ip>:<port>/` URL Vite prints, and accept the certificate warning once. If you serve `dist/` with some other static server, it needs HTTPS too.
 
@@ -25,20 +33,20 @@ The launcher requests microphone permission on load; mic games stay locked until
 
 Each finished River Crossing run (breath and tap) is sent as one JSON document to a data endpoint that stores it in MySQL.
 
-- **Endpoint URL:** set `VITE_DATA_API_URL` in [`.env`](.env), then restart `npm run dev` or rebuild. It's currently a placeholder (`*.invalid`), which counts as "not configured".
+- **Endpoint:** a PHP script, [`public/api/runs.php`](public/api/runs.php), which the build copies to `dist/api/runs.php`. The games reach it at `api/runs.php` relative to the site root (from both game sub-URLs). To use a different address, set `VITE_DATA_API_URL` in `.env`, then restart `npm run dev` or rebuild. `npm run dev` has no PHP, so runs played on the dev server stay queued and never reach the real database.
+- **Deploying:** see [`server/README.md`](server/README.md#deploying-to-the-webspace).
 - **Never lost:** runs are queued on the device in IndexedDB and only removed once the server confirms them. The queue is retried on page load, when the device comes back online, every 60 s, and after each run. The launcher shows how many runs are still waiting, with an upload button.
 - **Endpoint contract and table schema:** [`server/README.md`](server/README.md) and [`server/schema.sql`](server/schema.sql).
 
 ## Build
 
 ```bash
-npm run build                      # launcher + every game, one combined dist/
-npm run build:trainingGame         # just that game, dist/trainingGame/ — no launcher, no other game's code
-npm run build:trainingGameControl
-npm run build:chromeDinoGame
+npm run build              # menu + both games, one combined dist/ — what goes on the webspace
+npm run build:river        # just that game, dist/river/ — no menu, no other game's code
+npm run build:river_tap
 ```
 
-The isolated per-game builds are what you deploy to a tablet meant to run only one game.
+A per-game build has the same layout as the full build (`<game>/index.html`, `assets/`, `api/`), so it's served at the same sub-URL.
 
 ---
 
@@ -48,9 +56,8 @@ The isolated per-game builds are what you deploy to a tablet meant to run only o
 |---|---|---|
 | River Crossing | Mic (breath) | Blow into the mic to push a boat across a river against the current; sustained slow exhales entrain slow breathing. |
 | River Crossing (Tap) | Touch/tap | Same boat/river/sheep scene and physics, but tapping fast enough (instead of blowing) pushes the boat — a mic-free control condition. |
-| Breath Runner | Mic (breath) | Each exhale onset makes a runner jump over obstacles; difficulty ramps up gradually over a run. |
 
-`trainingGame` and `trainingGameControl` share the same scene rendering and boat-physics model — see `src/shared/riverCrossing/`.
+Both share the same scene rendering and boat-physics model (see `src/shared/riverCrossing/`). Their code lives in `src/trainingGame/` (breath) and `src/trainingGameControl/` (tap). Those names are also the `game` values in the uploaded data, so they stay as they are.
 
 ---
 
@@ -58,16 +65,18 @@ The isolated per-game builds are what you deploy to a tablet meant to run only o
 
 ```
 src/
-  launcher/          the picker page (index.html)
+  launcher/          the menu page (root index.html)
   shared/
-    signal/          GaussianSmoother, RollingMean, ExhaleOnsetDetector
+    signal/          GaussianSmoother, RollingMean
     mic/              useMicBreathSignal hook + the AudioWorklet envelope processor
     calibration/      MicCalibration — the "blow into the mic" calibration flow
     riverCrossing/    shared scene renderer + visual config (river/bank/sheep/boat/trees)
     ui/               GamePage (mic games) / TapGamePage (tap games) — shared page shells
-  trainingGame/       River Crossing (breath) — game logic + config
-  trainingGameControl/  River Crossing (Tap) — game logic + config
-  chromeDinoGame/     Breath Runner — game logic + renderer + config
+    recording/        run recording, upload queue, upload to api/runs.php
+  trainingGame/       River Crossing (breath) — game logic + config   (page: river/index.html)
+  trainingGameControl/  River Crossing (Tap) — game logic + config    (page: river_tap/index.html)
+public/api/           the PHP data endpoint (copied into the build)
+server/               database schema, endpoint config, deployment notes
 ```
 
 ## Add a game
@@ -78,7 +87,8 @@ src/
    - either `pushSample(value)` (mic games — fed a normalized `[0,1]` breath signal) or `registerTap()` (tap games)
 2. Create `src/<name>/<name>_config.js` and, if it's a new kind of game, its own renderer; if it's another River Crossing variant, reuse `shared/riverCrossing/RiverCrossingRenderer.js`.
 3. Create `src/<name>/entry.jsx` mounting `GamePage` (mic) or `TapGamePage` (tap) with your class.
-4. Create `<name>.html` at the project root, modeled on an existing one.
-5. Add `<name>` to `GAMES` in `vite.config.js`.
-6. Add `dev:<name>` / `build:<name>` scripts to `package.json`.
-7. Add a card to `src/launcher/Launcher.jsx`'s `GAMES` list (`needsMic: true` for mic games).
+4. Create `<url-name>/index.html` at the project root, modeled on `river/index.html`. The folder name is the sub-URL.
+5. Add `<url-name>` to `GAMES` in `vite.config.js`.
+6. Add `dev:<url-name>` / `build:<url-name>` scripts to `package.json`.
+7. Add a card to `src/launcher/Launcher.jsx`'s `GAMES` list (`href: '<url-name>/'`, `needsMic: true` for mic games).
+8. If it uploads data: add its `game`/`variant` pair to `GAMES` in `public/api/runs.php`, or the endpoint rejects its runs.

@@ -2,13 +2,47 @@
 
 The games can't write to MySQL directly: browsers have no MySQL driver, and
 database credentials in the frontend would be readable by anyone. Instead,
-each finished run is POSTed as JSON to a small HTTP endpoint, which writes it
-to MySQL. This folder describes what that endpoint has to do. The endpoint
-itself isn't implemented yet.
+each finished run is POSTed as JSON to a small PHP endpoint, which writes it
+to MySQL.
 
-- `schema.sql`: the MySQL table (`game_runs`).
-- Endpoint URL: set in `../.env` as `VITE_DATA_API_URL` (currently a
-  placeholder). The frontend reads it at build time.
+| File | What |
+|---|---|
+| `../public/api/runs.php` | The endpoint. The build copies it to `dist/api/runs.php`. |
+| `../public/api/.htaccess` | Refuses to serve `api/config.php`. |
+| `config.example.php` | Template for the endpoint's config (database connection). |
+| `config.php` | The filled-in config. **Gitignored**, because it holds the database password. Not part of the build: upload it separately. |
+| `schema.sql` | The MySQL table (`game_runs`). |
+| `db.local` | Database login for testing from your own computer (over the VPN). **Gitignored.** |
+
+The games find the endpoint through `VITE_DATA_API_URL` in `../.env`. The
+default is `api/runs.php`, relative to the page, so it always points at the
+endpoint next to the games, whatever the domain is.
+
+## Deploying to the webspace
+
+One-time setup:
+1. Create the table: run `schema.sql` once, in phpMyAdmin or with a MySQL
+   client over the VPN. (This is already done for the current database.)
+2. Upload `config.php` to the webspace as `api/config.php`.
+
+Each time the games change:
+1. Run `npm run build`.
+2. Upload the *contents* of `dist/` to the webspace. This includes
+   `api/runs.php` and `api/.htaccess`.
+3. Keep `api/config.php` on the webspace. If your upload tool can delete
+   files on the server that aren't in `dist/` (a "sync" or "mirror" mode),
+   exclude `api/config.php`, or upload it again afterwards.
+
+Checking the endpoint: open `https://<site>/api/runs.php` in a browser.
+
+| You see | Meaning |
+|---|---|
+| `{"status":"error","error":"POST only"}` | PHP runs, and the config was found. |
+| `{"status":"error","error":"server not configured"}` | PHP runs, but `api/config.php` is missing. |
+| The PHP source code, or a file download | The webspace doesn't run PHP. |
+| An "Internal Server Error" page | Probably the webspace doesn't allow `.htaccess` rules. Delete `api/.htaccess` and try again. |
+
+Then play one run to the end and check `game_runs` in phpMyAdmin.
 
 ## Request
 
