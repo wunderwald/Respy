@@ -7,7 +7,7 @@ rem Folder the app writes its CSV data to (searched recursively); default: app\o
 set "INPUT_DIR=C:\Users\a47_nb_admin\Documents\GitHub\Respy\Code\app\output_data"
 
 rem Folder the CSV files are copied to
-set "BACKUP_DIR=C:\Respy\data\csv_backup"
+set "BACKUP_DIR=Z:\hoehl\projects\Respy\data\Piloting\video_pc"
 
 rem 1 = keep this window open at the end, 0 = close it
 set "PAUSE_AT_END=1"
