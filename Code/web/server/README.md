@@ -15,34 +15,86 @@ to MySQL.
 | `db.local` | Database login for testing from your own computer (over the VPN). **Gitignored.** |
 
 The games find the endpoint through `VITE_DATA_API_URL` in `../.env`. The
-default is `api/runs.php`, relative to the page, so it always points at the
-endpoint next to the games, whatever the domain is.
+default is `api/runs.php`, relative to the site root, so both games
+(`<site>/river/`, `<site>/river_tap/`) reach `<site>/api/runs.php`,
+whatever the domain is.
 
 ## Deploying to the webspace
 
-One-time setup:
-1. Create the table: run `schema.sql` once, in phpMyAdmin or with a MySQL
-   client over the VPN. (This is already done for the current database.)
-2. Upload `config.php` to the webspace as `api/config.php`.
+Placeholders below. Fill them in from what the university sent you:
 
-Each time the games change:
-1. Run `npm run build`.
-2. Upload the *contents* of `dist/` to the webspace. This includes
-   `api/runs.php` and `api/.htaccess`.
-3. Keep `api/config.php` on the webspace. If your upload tool can delete
-   files on the server that aren't in `dist/` (a "sync" or "mirror" mode),
-   exclude `api/config.php`, or upload it again afterwards.
-
-Checking the endpoint: open `https://<site>/api/runs.php` in a browser.
-
-| You see | Meaning |
+| Placeholder | Meaning |
 |---|---|
-| `{"status":"error","error":"POST only"}` | PHP runs, and the config was found. |
-| `{"status":"error","error":"server not configured"}` | PHP runs, but `api/config.php` is missing. |
-| The PHP source code, or a file download | The webspace doesn't run PHP. |
-| An "Internal Server Error" page | Probably the webspace doesn't allow `.htaccess` rules. Delete `api/.htaccess` and try again. |
+| `<sftp-user>` | Your SFTP username |
+| `<sftp-host>` | The SFTP server name |
+| `<webroot>` | The folder on the server whose contents appear at `https://<site>/` |
+| `<site>` | The site's address, for example `respy.univie.ac.at` |
 
-Then play one run to the end and check `game_runs` in phpMyAdmin.
+All commands are run from this project folder (`Code/web`). Inside an
+`sftp>` session, paths without a leading `l` (`put`, `ls`, `rm`) are on the
+server, and `lls`/`lcd` are on your computer.
+
+
+### Every deployment
+
+- [ ] **Build:**
+  ```
+  npm run build
+  ```
+- [ ] **Upload the contents of `dist/`.** Repeat after every change to the
+  games:
+  ```
+  sftp <sftp-user>@<sftp-host>
+  sftp> cd <webroot>
+  sftp> put -r dist/* .
+  sftp> ls -la api
+  sftp> bye
+  ```
+  `put -r dist/*` uploads `index.html`, `favicon.svg`, `assets/`, `river/`,
+  `river_tap/` and `api/` (`runs.php` and `.htaccess`). It overwrites
+  existing files and leaves `api/config.php` alone. `ls -la api` must list
+  `.htaccess`, `config.php` and `runs.php`. (`ls` shows only one folder at a
+  time.)
+- [ ] **Optional: delete leftovers on the server.**
+  - Every build creates new file names in `assets/`, and old ones are never
+    deleted. They do no harm, but to clean up, run `sftp> rm assets/*`
+    before `put -r dist/* .`.
+  - If an earlier build was ever uploaded, remove its pages:
+    `sftp> rm trainingGame.html`, `rm trainingGameControl.html`,
+    `rm chromeDinoGame.html`.
+
+### Checks after deploying
+
+Run these in a terminal on your computer:
+
+- [ ] **The endpoint runs PHP and finds its config:**
+  ```
+  curl -s https://<site>/api/runs.php
+  ```
+  | Output | Meaning |
+  |---|---|
+  | `{"status":"error","error":"POST only"}` | Correct. |
+  | `{"status":"error","error":"server not configured"}` | `api/config.php` is missing. Redo the one-time upload. |
+  | The PHP source code | The webspace doesn't run PHP. Ask the university. |
+  | `500 Internal Server Error` | Probably the webspace doesn't allow `.htaccess` rules. `sftp> rm api/.htaccess`, then retry. |
+- [ ] **The password file isn't readable:**
+  ```
+  curl -s -o /dev/null -w "%{http_code}\n" https://<site>/api/config.php
+  ```
+  Expected: `403`, or `200` with empty output (PHP ran it, and it prints
+  nothing). Anything showing `'password' =>` means it's exposed: delete it on
+  the server and get in touch.
+- [ ] **The sub-URLs work, with and without the trailing slash:**
+  ```
+  curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" https://<site>/river
+  curl -s -o /dev/null -w "%{http_code}\n" https://<site>/river/
+  curl -s -o /dev/null -w "%{http_code}\n" https://<site>/river_tap/
+  ```
+  Expected: `301 https://<site>/river/`, then `200`, `200`.
+- [ ] **End to end:** open `https://<site>/` on a tablet. It should show
+  "Mikrofon bereit". Play River Crossing and River Crossing (Tap) to the end
+  each, open the menu again (no "noch nicht hochgeladen" message), and check
+  that `game_runs` in phpMyAdmin has two new rows.
 
 ## Request
 
