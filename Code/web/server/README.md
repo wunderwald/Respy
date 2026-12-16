@@ -33,9 +33,17 @@ so the endpoint's request size limit must allow at least 5 MB to be safe.
 1. Parse the JSON body and check that `run_id`, `session_id`, `game`,
    `variant` and `time.started_at` are present. If not, respond with
    **400**.
-2. Insert one row into `game_runs` with a plain `INSERT`, copying the key
-   fields into their columns and storing the whole body in `data`.
-3. Respond with **201** if the row was stored. If the insert fails with a
+2. After connecting, set two session options:
+   - `SET time_zone = '+00:00'`: the times in `doc.time` are UTC, and the
+     time columns need to know that.
+   - `SET sql_mode = 'STRICT_ALL_TABLES'`: the university server (MariaDB
+     11.4) is not in strict mode by default, so values that don't fit would
+     be silently cut off instead of rejected.
+3. Insert one row into `game_runs` with a plain `INSERT`, copying the key
+   fields into their columns and storing the whole body in `data`. Convert
+   `time.started_at`/`ended_at` from `2026-12-16T15:46:02.891Z` to
+   `2026-12-16 15:46:02.891`.
+4. Respond with **201** if the row was stored. If the insert fails with a
    duplicate-key error (MySQL error 1062, same `run_id`), the run was already
    stored by an earlier attempt: respond with **200**. This way the database
    account the endpoint uses only needs the `INSERT` privilege.
