@@ -13,6 +13,7 @@ to MySQL.
 | `config.php` | The filled-in config. **Gitignored**, because it holds the database password. Not part of the build: upload it separately. |
 | `schema.sql` | The MySQL table (`game_runs`). |
 | `db.local` | Database login for testing from your own computer (over the VPN). **Gitignored.** |
+| [`db_tools/`](db_tools/README.md) | Python scripts to inspect the database: summary, consistency check, CSV export, end-to-end test of the live endpoint. |
 
 The games find the endpoint through `VITE_DATA_API_URL` in `../.env`. The
 default is `api/runs.php`, relative to the site root, so both games

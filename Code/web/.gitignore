@@ -26,3 +26,6 @@ dist-ssr
 .env
 # Filled-in endpoint config (database password) — upload as api/config.php
 server/config.php
+
+# CSV exports of study data (server/db_tools/db_export.py)
+game_runs_export/

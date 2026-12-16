@@ -79,7 +79,7 @@ def main():
     for r in recent:
         r["started"] = local_time(r["started_at"])
         r["run_id"] = r["run_id"][:8] + "…"
-        r["cal_forced"] = {"true": "YES", "false": "", None: ""}.get(r["cal_forced"], r["cal_forced"])
+        r["cal_forced"] = "YES" if str(r["cal_forced"]).lower() in ("1", "true") else ""
     print(f"\nMost recent {len(recent)} run(s) (Vienna time; 'forced' = calibration continued despite a warning)")
     print_table(recent, [("id", "id"), ("run_id", "run_id"), ("variant", "variant"), ("started", "started"),
                          ("duration_s", "s"), ("sheep_delivered", "sheep"), ("events", "events"),
