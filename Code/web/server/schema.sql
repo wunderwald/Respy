@@ -16,8 +16,8 @@ CREATE TABLE IF NOT EXISTS game_runs (
   schema_version   SMALLINT UNSIGNED NOT NULL,          -- doc.schema_version
   game             VARCHAR(64)      NOT NULL,           -- 'trainingGame' | 'trainingGameControl'
   variant          VARCHAR(16)      NOT NULL,           -- 'breath' | 'tap'
-  started_at       DATETIME(3)      NOT NULL,           -- doc.time.started_at (UTC)
-  ended_at         DATETIME(3)      NOT NULL,           -- doc.time.ended_at (UTC)
+  started_at       TIMESTAMP(3)     NOT NULL,           -- doc.time.started_at
+  ended_at         TIMESTAMP(3)     NOT NULL,           -- doc.time.ended_at
   duration_s       DECIMAL(10,3)    NOT NULL,           -- doc.time.duration_s
   sheep_delivered  INT UNSIGNED     NULL,               -- doc.summary.sheep_delivered
   received_at      TIMESTAMP(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -29,6 +29,13 @@ CREATE TABLE IF NOT EXISTS game_runs (
   KEY ix_session (session_id),
   KEY ix_game_started (game, variant, started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Times: started_at, ended_at and received_at are all TIMESTAMP, which the
+-- server stores as UTC and shows in the time zone of whoever is looking
+-- (phpMyAdmin's table view: Vienna time; its exports: UTC). So all three are
+-- always displayed in the same zone. Writers must say which zone their
+-- values are in: the endpoint runs SET time_zone = '+00:00' before inserting
+-- the UTC times from doc.time. (TIMESTAMP ends in 2038 — fine for the study.)
 
 -- One run document is roughly 0.3 MB (tap) to 1 MB (3-min breath run), so
 -- the server's max_allowed_packet (MySQL 8 default: 64 MB) is ample.
@@ -43,7 +50,8 @@ CREATE TABLE IF NOT EXISTS game_runs (
 -- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 --
 -- (started_at/ended_at: the ISO strings from doc.time, converted to
---  'YYYY-MM-DD HH:MM:SS.fff' UTC.)
+--  'YYYY-MM-DD HH:MM:SS.fff', on a connection that has run
+--  SET time_zone = '+00:00'.)
 
 -- Example: exhale events of all breath runs, one row each (MySQL 8):
 --
