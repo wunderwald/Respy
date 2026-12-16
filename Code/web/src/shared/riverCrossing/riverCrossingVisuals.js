@@ -16,6 +16,12 @@ export const VISUAL_CONFIG = {
   SHEEP_COUNT_RIGHT:    4,   // always-available flock on the right bank
   SHEEP_MAX_SHOWN_LEFT: 24,  // cap on delivered-sheep icons drawn on the left bank
   SHEEP_SCALE: 1.7,
+  // Sheep on the banks wander slowly, mostly sideways. Each sheep gets its
+  // own random pace within the period range; the sideways range is also
+  // capped by the meadow's width, so sheep never leave their bank.
+  SHEEP_WANDER_X_PX:     26,        // max sideways distance from home (each way, before SHEEP_SCALE)
+  SHEEP_WANDER_Y_PX:     3,         // small up/down sway
+  SHEEP_WANDER_PERIOD_S: [9, 20],   // slowest/fastest back-and-forth cycle
 
   // ── Boat / sailor size ──────────────────────────────────────────────────
   BOAT_SCALE: 2.8,

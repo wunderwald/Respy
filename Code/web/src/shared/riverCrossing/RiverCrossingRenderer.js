@@ -52,7 +52,30 @@ export class RiverCrossingRenderer {
   }
 
   static #makeScatter(count) {
-    return Array.from({ length: count }, () => ({ tx: Math.random(), ty: Math.random() }));
+    const [pMin, pMax] = CONFIG.SHEEP_WANDER_PERIOD_S;
+    const rate = () => (2 * Math.PI) / lerp(pMin, pMax, Math.random()); // rad/s
+    return Array.from({ length: count }, () => ({
+      tx: Math.random(),
+      ty: Math.random(),
+      // wander: two overlaid slow sines sideways (so the walk isn't a plain
+      // back-and-forth), one for the small up/down sway
+      w1: rate(), p1: Math.random() * Math.PI * 2,
+      w2: rate() * 2.3, p2: Math.random() * Math.PI * 2,
+      w3: rate() * 0.7, p3: Math.random() * Math.PI * 2,
+      facing: Math.random() < 0.5 ? 1 : -1, // 1 = head left (as drawn), -1 = mirrored
+    }));
+  }
+
+  /**
+   * A sheep's wander at time t (s): sideways offset x and sway y in [-1, 1],
+   * and its sideways speed relative to its own top speed (signed, ~[-1, 1]).
+   */
+  static #wander(s, t) {
+    const a = s.w1 * t + s.p1;
+    const b = s.w2 * t + s.p2;
+    const x = 0.75 * Math.sin(a) + 0.25 * Math.sin(b);
+    const vx = (0.75 * s.w1 * Math.cos(a) + 0.25 * s.w2 * Math.cos(b)) / (0.75 * s.w1 + 0.25 * s.w2);
+    return { x, y: Math.sin(s.w3 * t + s.p3), vx };
   }
 
   static #makeTrees(count) {
@@ -308,29 +331,51 @@ export class RiverCrossingRenderer {
     const yTop     = riverTop + 36;          // stay clear of the treeline
     const yBottom  = groundBottom - 26 * scale;
 
+    const t = now / 1000;
+
     // right bank — a small flock always available, doesn't deplete,
     // scattered across the whole plot rather than gridded by the river edge
     for (let i = 0; i < CONFIG.SHEEP_COUNT_RIGHT; i++) {
-      const { tx, ty } = this.#rightSheepScatter[i];
-      const sx = lerp(riverRightX + marginX, w - marginX, tx);
-      const sy = lerp(yTop, yBottom, ty) + Math.sin(now / 900 + i) * 2;
-      this.#drawSheep(ctx, sx, sy, scale);
+      this.#drawWanderingSheep(ctx, this.#rightSheepScatter[i], t, scale,
+        riverRightX + marginX, w - marginX, yTop, yBottom);
     }
 
     // left bank — grows with delivered score, scattered the same way
     const leftCount = Math.min(score, CONFIG.SHEEP_MAX_SHOWN_LEFT);
     for (let i = 0; i < leftCount; i++) {
-      const { tx, ty } = this.#leftSheepScatter[i];
-      const sx = lerp(marginX, riverLeftX - marginX, tx);
-      const sy = lerp(yTop, yBottom, ty);
-      this.#drawSheep(ctx, sx, sy, scale);
+      this.#drawWanderingSheep(ctx, this.#leftSheepScatter[i], t, scale,
+        marginX, riverLeftX - marginX, yTop, yBottom);
     }
   }
 
-  #drawSheep(ctx, x, y, scale = 1) {
+  // One bank sheep at its wandering position within the meadow [x0, x1] ×
+  // [y0, y1]. The sideways range is shrunk to fit narrow meadows, and the
+  // home position is placed so the whole range stays inside — no clamping,
+  // so a sheep never "walks" in place against an edge.
+  #drawWanderingSheep(ctx, s, t, scale, x0, x1, y0, y1) {
+    const { x, y, vx } = RiverCrossingRenderer.#wander(s, t);
+    const amp = Math.max(0, Math.min(CONFIG.SHEEP_WANDER_X_PX * scale, (x1 - x0) / 2));
+    const sx = lerp(x0 + amp, x1 - amp, s.tx) + x * amp;
+    const sy = lerp(y0, y1, s.ty) + y * CONFIG.SHEEP_WANDER_Y_PX * scale;
+
+    // Face the walking direction; ignore near-standstill to avoid flipping
+    // back and forth at the turning points.
+    if (vx > 0.15) s.facing = -1;       // walking right → mirror (drawn facing left)
+    else if (vx < -0.15) s.facing = 1;
+
+    const speed = Math.min(1, Math.abs(vx));
+    this.#drawSheep(ctx, sx, sy, scale, { facing: s.facing, step: Math.sin(t * 9 + s.p1) * speed });
+  }
+
+  /**
+   * @param {object} [pose]
+   * @param {number} [pose.facing=1]  1 = head on the left (as drawn), -1 = mirrored
+   * @param {number} [pose.step=0]    -1..1 leg swing (0 = standing)
+   */
+  #drawSheep(ctx, x, y, scale = 1, { facing = 1, step = 0 } = {}) {
     ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
+    ctx.translate(x, y - Math.abs(step) * 0.8 * scale); // slight bob while walking
+    ctx.scale(scale * facing, scale);
     ctx.strokeStyle = COLORS.ink;
     ctx.fillStyle = COLORS.bg;
     ctx.lineWidth = 1.6;
@@ -345,9 +390,11 @@ export class RiverCrossingRenderer {
     ctx.fill();
     ctx.stroke();
 
+    // legs: front and back pair swing in opposite directions while walking
+    const swing = step * 2.5;
     ctx.beginPath();
-    ctx.moveTo(-6, 7); ctx.lineTo(-6, 13);
-    ctx.moveTo(6, 7);  ctx.lineTo(6, 13);
+    ctx.moveTo(-6, 7); ctx.lineTo(-6 + swing, 13);
+    ctx.moveTo(6, 7);  ctx.lineTo(6 - swing, 13);
     ctx.stroke();
 
     ctx.restore();
