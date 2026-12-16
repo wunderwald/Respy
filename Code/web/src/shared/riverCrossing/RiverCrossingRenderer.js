@@ -54,9 +54,18 @@ export class RiverCrossingRenderer {
   static #makeScatter(count) {
     const [pMin, pMax] = CONFIG.SHEEP_WANDER_PERIOD_S;
     const rate = () => (2 * Math.PI) / lerp(pMin, pMax, Math.random()); // rad/s
-    return Array.from({ length: count }, () => ({
+    // Each sheep gets its own horizontal band of the meadow (bands shuffled,
+    // so sheep added later — delivered ones — don't fill top to bottom), with
+    // a little jitter inside it. Unlike fully random heights, two sheep can't
+    // land on the same spot, as long as the bands are taller than a sheep.
+    const bands = Array.from({ length: count }, (_, i) => i);
+    for (let i = count - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bands[i], bands[j]] = [bands[j], bands[i]];
+    }
+    return bands.map((band) => ({
       tx: Math.random(),
-      ty: Math.random(),
+      ty: (band + 0.5 + (Math.random() - 0.5) * 0.2) / count,
       // wander: two overlaid slow sines sideways (so the walk isn't a plain
       // back-and-forth), one for the small up/down sway
       w1: rate(), p1: Math.random() * Math.PI * 2,
@@ -335,28 +344,28 @@ export class RiverCrossingRenderer {
 
     // right bank — a small flock always available, doesn't deplete,
     // scattered across the whole plot rather than gridded by the river edge
-    for (let i = 0; i < CONFIG.SHEEP_COUNT_RIGHT; i++) {
-      this.#drawWanderingSheep(ctx, this.#rightSheepScatter[i], t, scale,
-        riverRightX + marginX, w - marginX, yTop, yBottom);
-    }
+    const right = this.#rightSheepScatter.slice(0, CONFIG.SHEEP_COUNT_RIGHT)
+      .map((s) => this.#placeSheep(s, t, scale, riverRightX + marginX, w - marginX, yTop, yBottom));
 
     // left bank — grows with delivered score, scattered the same way
-    const leftCount = Math.min(score, CONFIG.SHEEP_MAX_SHOWN_LEFT);
-    for (let i = 0; i < leftCount; i++) {
-      this.#drawWanderingSheep(ctx, this.#leftSheepScatter[i], t, scale,
-        marginX, riverLeftX - marginX, yTop, yBottom);
+    const left = this.#leftSheepScatter.slice(0, Math.min(score, CONFIG.SHEEP_MAX_SHOWN_LEFT))
+      .map((s) => this.#placeSheep(s, t, scale, marginX, riverLeftX - marginX, yTop, yBottom));
+
+    // Back to front: a sheep lower on the meadow is nearer, so it's drawn
+    // later and covers the ones behind it. Sorted every frame, since the
+    // sheep sway up and down while they wander.
+    for (const p of [...right, ...left].sort((a, b) => a.y - b.y)) {
+      this.#drawSheep(ctx, p.x, p.y, scale, p.pose);
     }
   }
 
-  // One bank sheep at its wandering position within the meadow [x0, x1] ×
+  // A bank sheep's current position and pose within the meadow [x0, x1] ×
   // [y0, y1]. The sideways range is shrunk to fit narrow meadows, and the
   // home position is placed so the whole range stays inside — no clamping,
   // so a sheep never "walks" in place against an edge.
-  #drawWanderingSheep(ctx, s, t, scale, x0, x1, y0, y1) {
+  #placeSheep(s, t, scale, x0, x1, y0, y1) {
     const { x, y, vx } = RiverCrossingRenderer.#wander(s, t);
     const amp = Math.max(0, Math.min(CONFIG.SHEEP_WANDER_X_PX * scale, (x1 - x0) / 2));
-    const sx = lerp(x0 + amp, x1 - amp, s.tx) + x * amp;
-    const sy = lerp(y0, y1, s.ty) + y * CONFIG.SHEEP_WANDER_Y_PX * scale;
 
     // Face the walking direction; ignore near-standstill to avoid flipping
     // back and forth at the turning points.
@@ -364,7 +373,11 @@ export class RiverCrossingRenderer {
     else if (vx < -0.15) s.facing = 1;
 
     const speed = Math.min(1, Math.abs(vx));
-    this.#drawSheep(ctx, sx, sy, scale, { facing: s.facing, step: Math.sin(t * 9 + s.p1) * speed });
+    return {
+      x: lerp(x0 + amp, x1 - amp, s.tx) + x * amp,
+      y: lerp(y0, y1, s.ty) + y * CONFIG.SHEEP_WANDER_Y_PX * scale,
+      pose: { facing: s.facing, step: Math.sin(t * 9 + s.p1) * speed },
+    };
   }
 
   /**
