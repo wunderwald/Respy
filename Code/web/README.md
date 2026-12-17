@@ -60,7 +60,7 @@ A per-game build has the same layout as the full build (`<game>/index.html`, `as
 
 | Game | Input | Description |
 |---|---|---|
-| River Crossing | Mic (breath) | Blow into the mic to push a boat across a river against the current; sustained slow exhales entrain slow breathing. The sun shows the target rhythm (`TARGET_BPM`, 3 s out / 3 s in), and the boat is timed to it: breathing with the sun delivers one sheep per breath, and after an interrupted crossing the game is back in step within one breath. |
+| River Crossing | Mic (breath) | Blow into the mic to push a boat across a river against the current; sustained slow exhales entrain slow breathing. The prompt ("Puste in das Segel!" / "Atme ein") and the sun always agree: the sun shrinks while the prompt says breathe out, grows while it says breathe in. The boat is timed to `TARGET_BPM` (3 s out / 3 s in), and at the banks the prompt keeps that rhythm, so following the prompts delivers one sheep per breath; after an interrupted crossing the game is back in step within one breath. Each sample records the prompt (`prompt_exhale`) next to the detected breath (`is_exhale`). |
 | River Crossing (Tap) | Touch/tap | Same boat/river/sheep scene and physics, but tapping fast enough (instead of blowing) pushes the boat — a mic-free control condition. |
 
 Both share the same scene rendering and boat-physics model (see `src/shared/riverCrossing/`). Their code lives in `src/trainingGame/` (breath) and `src/trainingGameControl/` (tap). Those names are also the `game` values in the uploaded data, so they stay as they are.

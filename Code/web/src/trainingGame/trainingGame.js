@@ -34,8 +34,9 @@ export class TrainingGame {
   #exhaleStart = null; // performance.now() of the current exhale's onset
 
   // data export — one mic sample per row while PLAYING
-  // target_exhale: the target breathing curve at that sample (1 = breathe out, 0 = in) — what the sun shows
-  #rec = new RunRecorder(['raw', 'norm', 'smoothed', 'is_exhale', 'target_exhale', 'boat_pos']);
+  // prompt_exhale: what the prompt and the sun ask for at that sample
+  // (1 = "Puste in das Segel!" / sun breathing out, 0 = "Atme ein" / breathing in)
+  #rec = new RunRecorder(['raw', 'norm', 'smoothed', 'is_exhale', 'prompt_exhale', 'boat_pos']);
 
   // boat
   #boatPos = 0;   // 0 = docked right, 1 = docked left
@@ -106,7 +107,7 @@ export class TrainingGame {
       norm: round(value, 4),
       smoothed: round(v, 4),
       is_exhale: this.#blowing ? 1 : 0,
-      target_exhale: this.#guideAt(now).phase === 'out' ? 1 : 0,
+      prompt_exhale: this.#promptOut(now) ? 1 : 0,
       boat_pos: round(this.#boatPos, 4),
     });
   }
@@ -300,13 +301,19 @@ export class TrainingGame {
       sailAnim:         this.#sailAnim,
       clouds:           this.#clouds,
       now,
-      hint: this.#state === STATE.PLAYING ? this.#hint(now) : null,
+      hint: this.#state === STATE.PLAYING
+        ? (this.#promptOut(now) ? 'Puste in das Segel!' : 'Atme ein')
+        : null,
       // Sun as breathing guide: timed from the run start (t = 0 → start of
       // the first breath out); rays follow the live (smoothed) breath level.
+      // Sun as breathing guide: shows the current prompt — shrinks (breathing
+      // out) while it says "Puste in das Segel!", grows (breathing in) while
+      // it says "Atme ein", each over one half breath at TARGET_BPM.
       breathGuide: CONFIG.SUN_BREATH_GUIDE ? {
         exhaleS: 30 / CONFIG.TARGET_BPM,
         inhaleS: 30 / CONFIG.TARGET_BPM,
-        t: this.#state === STATE.PLAYING ? this.#guideT(now) : null,
+        active: this.#state === STATE.PLAYING,
+        out: this.#state === STATE.PLAYING && this.#promptOut(now),
       } : null,
       breathLevel: this.#state === STATE.PLAYING ? this.#smoother.value : 0,
       // Day cycle: morning at the run start, sundown at its end (renderer
@@ -317,34 +324,35 @@ export class TrainingGame {
     };
   }
 
-  // Caption while playing — coaches the paced breathing: exhale to carry the
-  // sheep across, inhale while the boat drifts back. While the boat travels
-  // it's tied to the trip (sheep on board or not), not to the live blowing
-  // state: a pause mid-crossing keeps the exhale prompt until the sheep is
-  // delivered, and the inhale prompt stays until the boat is back. While the
-  // boat waits at a bank (it arrives a little before the sun switches, see
-  // boatPhysics.js) it follows the sun, so text and sun
-  // never contradict each other when the child breathes with the sun.
-  #hint(now) {
+  // The prompt while playing — "Puste in das Segel!" (true) or "Atme ein"
+  // (false); the sun shows the same. While the boat travels it's tied to the
+  // trip (sheep on board or not), not to the live blowing state: a pause
+  // mid-crossing keeps the exhale prompt until the sheep is delivered, and
+  // the inhale prompt stays until the boat is back. While the boat waits at
+  // a bank (it arrives a little before a half breath is over, see
+  // boatPhysics.js) it follows the TARGET_BPM rhythm from the run start —
+  // so breathing with the prompts keeps the 10/min pace.
+  #promptOut(now) {
     const docked = this.#boatPos <= 0 || this.#boatPos >= 1;
-    const out = CONFIG.SUN_BREATH_GUIDE && docked ? this.#guideAt(now).phase === 'out' : this.#hasSheep;
-    return out ? 'Puste in das Segel!' : 'Atme ein';
+    return CONFIG.SUN_BREATH_GUIDE && docked ? this.#clockOut(now) : this.#hasSheep;
   }
 
-  // The target breathing curve — one clock for the sun and the recorded
-  // target_exhale column: starts with breathing out at the run start
-  // (t_ms = 0), then strictly alternates. It never depends on what happens
-  // in the game (interrupted crossings, pauses, missed breaths).
-  #guideT(now) { return (now - this.#playStartTime) / 1000; }
-  #guideAt(now) {
+  /** The TARGET_BPM rhythm from the run start (t = 0: start of a breath out). */
+  #clockOut(now) {
     const half = 30 / CONFIG.TARGET_BPM;
-    return breathGuidePhase(this.#guideT(now), half, half);
+    return breathGuidePhase((now - this.#playStartTime) / 1000, half, half).phase === 'out';
   }
 
-  /** The breathing guide's timing, for the run data: phase at t_ms = ((t_ms/1000) mod cycle_s) < exhale_s ? out : in (also recorded per sample as target_exhale). */
+  /** The breathing guide, for the run data (the prompt itself: timeseries.prompt_exhale). */
   #guideInfo() {
     const half = 30 / CONFIG.TARGET_BPM;
-    return { enabled: CONFIG.SUN_BREATH_GUIDE, starts_with: 'exhale', exhale_s: half, inhale_s: half, cycle_s: 2 * half };
+    return {
+      enabled: CONFIG.SUN_BREATH_GUIDE,
+      follows: 'the prompt (timeseries.prompt_exhale): exhale while the sheep is on board and the boat travels, '
+        + 'inhale while the empty boat travels back; at a bank the TARGET_BPM rhythm from t_ms = 0 (starting with exhale)',
+      animation: 'each prompt change starts a shrink (exhale) / grow (inhale) over exhale_s / inhale_s, then holds',
+      exhale_s: half, inhale_s: half,
+    };
   }
 }
 

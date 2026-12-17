@@ -2,6 +2,7 @@ import { CONFIG, STATE }         from './trainingGameControl_config.js';
 import { RiverCrossingRenderer, dayCycleInfo } from '../shared/riverCrossing/RiverCrossingRenderer.js';
 import { RunRecorder, round, mean, sum } from '../shared/recording/RunRecorder.js';
 import { boatSpeeds, stepBoat, boatInfo } from '../shared/riverCrossing/boatPhysics.js';
+import { breathGuidePhase } from '../shared/riverCrossing/sun.js';
 
 // ── TrainingGameControl — River Crossing (Tap) ──────────────────────────────
 // The tap-controlled counterpart to trainingGame (River Crossing): identical
@@ -281,10 +282,13 @@ export class TrainingGameControl {
       // game-over screens, which have their own "tap to…" text.
       hint: this.#state === STATE.PLAYING ? 'Tippe so schnell du kannst!' : null,
       // Sun as breathing guide — off by default here, see SUN_BREATH_GUIDE.
+      // Same rule as the breath game's prompt: breathe out while the sheep
+      // travels, in while the empty boat travels back, PACE_BPM at the banks.
       breathGuide: CONFIG.SUN_BREATH_GUIDE ? {
         exhaleS: 30 / CONFIG.PACE_BPM,
         inhaleS: 30 / CONFIG.PACE_BPM,
-        t: this.#state === STATE.PLAYING ? (now - this.#playStartTime) / 1000 : null,
+        active: this.#state === STATE.PLAYING,
+        out: this.#state === STATE.PLAYING && this.#guideOut(now),
       } : null,
       // Day cycle: morning at the run start, sundown at its end (renderer
       // turns it into sun position, sky colors and tint).
@@ -294,10 +298,22 @@ export class TrainingGameControl {
     };
   }
 
-  /** The breathing guide's timing, for the run data. */
+  #guideOut(now) {
+    const docked = this.#boatPos <= 0 || this.#boatPos >= 1;
+    if (!docked) return this.#hasSheep;
+    const half = 30 / CONFIG.PACE_BPM;
+    return breathGuidePhase((now - this.#playStartTime) / 1000, half, half).phase === 'out';
+  }
+
+  /** The breathing guide, for the run data. */
   #guideInfo() {
     const half = 30 / CONFIG.PACE_BPM;
-    return { enabled: CONFIG.SUN_BREATH_GUIDE, starts_with: 'exhale', exhale_s: half, inhale_s: half, cycle_s: 2 * half };
+    return {
+      enabled: CONFIG.SUN_BREATH_GUIDE,
+      follows: 'exhale while the sheep is on board and the boat travels, inhale while the empty boat travels back; '
+        + 'at a bank the PACE_BPM rhythm from t_ms = 0 (starting with exhale)',
+      exhale_s: half, inhale_s: half,
+    };
   }
 }
 
