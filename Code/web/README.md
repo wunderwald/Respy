@@ -25,6 +25,8 @@ npm run dev:river_tap     # River Crossing (Tap)      → /river_tap/
 
 **Subject ID:** add `?subject=<ID>` to the URL, for example `<url>/river/?subject=P01`, or `<url>/?subject=P01` for the menu, which passes it on to both games. It's stored with every run (`subject_id`). The start screen shows it in the bottom-left corner, in red when it's missing.
 
+**Day cycle:** one run is one day. The sun moves on an arc from low left (morning) through the top (noon, slightly bigger) to low right (sundown), and the sky and landscape tint follow, ending in early night. After the run the sun sets and stars come out. In the breath game the sun is also the breathing guide, so it stays fully visible and untinted for the whole run. Tune or switch off with `DAY_*` in `src/shared/riverCrossing/riverCrossingVisuals.js`; the colors are `DAY_KEYS` in `RiverCrossingRenderer.js`. Each run's data records it under `config.derived.day_cycle`.
+
 **Landscape only:** in portrait, the games are covered by a "Bitte dreh das Gerät" prompt. Android also locks landscape once the game is fullscreen. iOS doesn't let websites lock the orientation, so there the prompt is what enforces it.
 
 Each game is a folder with its own `index.html` (`river/index.html`, `river_tap/index.html`), so any web server serves it at that sub-URL. The usual Apache setup also redirects `<url>/river` (no trailing slash) to `<url>/river/`. The build uses relative paths, so the site works at a domain root or in a subfolder.

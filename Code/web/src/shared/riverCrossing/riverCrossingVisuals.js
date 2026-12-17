@@ -29,6 +29,19 @@ export const VISUAL_CONFIG = {
   GUIDE_SUN_MIN_R: 0.045,
   GUIDE_SUN_MAX_R: 0.085,
 
+  // ── Day cycle ───────────────────────────────────────────────────────────
+  // One run = one day: the sun rises low on the left (morning light), climbs
+  // to the top of an arc at half time (midday blue, sun slightly bigger) and
+  // sinks to low on the right (sundown → early night at the end). It stays
+  // fully visible for the whole run — in the breath game it's the breathing
+  // guide — and only sets behind the river once the run is over. Sky colors
+  // and the scene tint: DAY_KEYS in RiverCrossingRenderer.js.
+  DAY_CYCLE: true,
+  DAY_SUN_X: [0.22, 0.78],   // arc start/end, fraction of canvas width (over the river, clear of the trees)
+  DAY_SUN_NOON_Y: 0.2,       // sun centre at noon, fraction of canvas height (moved down if the rays wouldn't fit)
+  DAY_SUN_NOON_GROWTH: 0.2,  // the sun is this much bigger at noon than low on the horizon
+  DAY_SET_S: 3,              // after the run: seconds for the sun to set and night to fall
+
   // ── Boat / sailor size ──────────────────────────────────────────────────
   BOAT_SCALE: 2.8,
 

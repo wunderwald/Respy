@@ -23,6 +23,63 @@ const COLORS = {
 
 const FISH_COLORS = ['#f48fb1', '#ce93d8', '#f06292', '#ba68c8'];
 
+// ── Day cycle colors ─────────────────────────────────────────────────────────
+// Keyed by the day value d: 0 = run start (morning), 0.5 = half time (noon),
+// 1 = run end (sundown turning into early night), NIGHT_D = after the run
+// (sun gone, night). Between keys everything is blended linearly.
+//   top/horizon: sky gradient; tint: [r, g, b, alpha] — the light of the
+//   time of day, laid over the landscape (river, banks, trees, sheep, boat),
+//   the clouds and the sky colors, but not over the sun (it stays bright and
+//   easy to follow as the breathing guide) or the HUD text; stars: opacity.
+const NIGHT_D = 1.15;
+const DAY_KEYS = [
+  { d: 0.00, top: '#cfe0f5', horizon: '#ffd2ae', tint: [255, 186, 120, 0.12], stars: 0 },    // morning light
+  { d: 0.15, top: '#b4def7', horizon: '#ffe8d8', tint: [255, 214, 170, 0.04], stars: 0 },
+  { d: 0.50, top: '#92d0f5', horizon: '#ddf2fd', tint: [255, 255, 255, 0.00], stars: 0 },    // midday blue
+  { d: 0.75, top: '#a4d0f1', horizon: '#ffe8c8', tint: [255, 214, 150, 0.06], stars: 0 },    // afternoon
+  { d: 0.90, top: '#a79bd4', horizon: '#ffab86', tint: [255, 130, 80, 0.16], stars: 0 },     // sundown
+  { d: 1.00, top: '#4a4a8e', horizon: '#e397a6', tint: [70, 50, 140, 0.22], stars: 0.35 },   // early night
+  { d: NIGHT_D, top: '#1f2352', horizon: '#4d4b8a', tint: [20, 25, 80, 0.36], stars: 1 },     // night (after the run)
+];
+
+const hexRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+for (const k of DAY_KEYS) { k.topRgb = hexRgb(k.top); k.horizonRgb = hexRgb(k.horizon); }
+const rgb = (c) => `rgb(${c.map(Math.round).join(',')})`;
+const mixArr = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+
+/** Sky colors, tint and star opacity at day value d (see DAY_KEYS). */
+function dayLook(d) {
+  let i = 0;
+  while (i < DAY_KEYS.length - 2 && d > DAY_KEYS[i + 1].d) i++;
+  const a = DAY_KEYS[i], b = DAY_KEYS[i + 1];
+  const t = Math.max(0, Math.min(1, (d - a.d) / (b.d - a.d)));
+  const tint = mixArr(a.tint, b.tint, t);
+  const tinted = (c) => c.map((v, j) => lerp(v, tint[j], tint[3]));
+  const top = tinted(mixArr(a.topRgb, b.topRgb, t));
+  return {
+    top: rgb(top),
+    horizon: rgb(tinted(mixArr(a.horizonRgb, b.horizonRgb, t))),
+    cloud: rgb(tinted([255, 255, 255])),
+    tint: `rgba(${tint.slice(0, 3).map(Math.round).join(',')},${tint[3].toFixed(3)})`,
+    stars: lerp(a.stars, b.stars, t),
+    // perceived brightness of the sky behind the HUD text (top of the screen)
+    skyLum: (0.299 * top[0] + 0.587 * top[1] + 0.114 * top[2]) / 255,
+  };
+}
+
+/** The day cycle's setup, for the run data: the day runs linearly with the run time. */
+export function dayCycleInfo() {
+  return {
+    enabled: CONFIG.DAY_CYCLE,
+    mapping: 'd = t_ms / (GAME_DURATION_SECS * 1000): 0 = morning, 0.5 = noon (sun highest), 1 = sundown / early night',
+    keys: DAY_KEYS.filter((k) => k.d <= 1).map((k) => ({ d: k.d, sky_top: k.top, sky_horizon: k.horizon })),
+  };
+}
+
+// HUD/overlay text: dark ink on the bright sky, light once the sky is dark.
+const TEXT_DAY   = { ink: '#4a3350', soft: 'rgba(74,51,80,0.55)', halo: 'rgba(255,255,255,0)' };
+const TEXT_NIGHT = { ink: '#fff6e8', soft: 'rgba(255,246,232,0.75)', halo: 'rgba(20,20,60,0.5)' };
+
 // Pastel wool color of sheep number k (every sheep on both banks has its own
 // k). Hues step by the golden angle, so any run of consecutive sheep is
 // spread around the color wheel; greens (hue 80–160) are skipped so no sheep
@@ -48,6 +105,7 @@ export class RiverCrossingRenderer {
   #fish;
 
   #s = 1; // uiScale() of the current frame — shrinks HUD/overlay text on phones
+  #text = TEXT_DAY; // HUD/overlay text colors of the current frame (light on the night sky)
 
   constructor(container) {
     container.innerHTML = '<canvas id="game-canvas"></canvas>';
@@ -59,7 +117,15 @@ export class RiverCrossingRenderer {
     this.#leftTrees  = RiverCrossingRenderer.#makeTrees(CONFIG.TREE_COUNT_PER_BANK);
     this.#rightTrees = RiverCrossingRenderer.#makeTrees(CONFIG.TREE_COUNT_PER_BANK);
     this.#fish = RiverCrossingRenderer.#makeFish(CONFIG.FISH_COUNT);
+    this.#stars = Array.from({ length: 45 }, () => ({
+      x: Math.random(),
+      y: Math.random() ** 1.4,           // fraction of the sky height, denser towards the top
+      r: 0.7 + Math.random() * 1.1,
+      phase: Math.random() * Math.PI * 2,
+    }));
   }
+
+  #stars;
 
   static #makeScatter(count, colorOffset) {
     const [pMin, pMax] = CONFIG.SHEEP_WANDER_PERIOD_S;
@@ -127,9 +193,12 @@ export class RiverCrossingRenderer {
    *   the plain small sun in the corner.
    * @param {number} [d.breathLevel]  0..1 live breath level, lengthens the
    *   guide sun's rays (breath game only)
+   * @param {number} [d.dayProgress]  0..1 how far the run is (0 before it
+   *   starts) — drives the day cycle (CONFIG.DAY_CYCLE). Omitted: fixed
+   *   daylight, sun in the top-left corner.
    */
   draw({ state, countdownElapsed, score, timeLeftSecs, boatPos, hasSheep, sailAnim, clouds, now, hint,
-         breathGuide = null, breathLevel = 0 }) {
+         breathGuide = null, breathLevel = 0, dayProgress = null }) {
     const ctx = this.#ctx;
     const w = this.#canvas.width;
     const h = this.#canvas.height;
@@ -138,36 +207,63 @@ export class RiverCrossingRenderer {
     this.#s = uiScale(w, h); // text/HUD scale for this frame
     const layout = this.#layout(w, h);
 
-    this.#drawBackground(ctx, w, h, layout.riverTop);
+    const day = CONFIG.DAY_CYCLE && dayProgress != null ? this.#advanceDay(state, dayProgress, now) : null;
+    const look = dayLook(day ?? 0.5);
+    this.#text = day == null || look.skyLum > 0.5 ? TEXT_DAY : TEXT_NIGHT;
+
+    this.#drawBackground(ctx, w, h, layout.riverTop, day == null ? null : look);
+    if (look.stars > 0.01) this.#drawStars(ctx, w, layout.riverTop, look.stars, now);
+    const cloudFill = day == null ? '#ffffff' : look.cloud;
     if (breathGuide) {
       // in front of the clouds, so they never hide the breathing guide
-      this.#drawClouds(ctx, clouds);
-      this.#drawGuideSun(ctx, w, h, now, breathGuide, breathLevel);
+      this.#drawClouds(ctx, clouds, cloudFill);
+      this.#drawGuideSun(ctx, w, h, layout.riverTop, now, day, breathGuide, breathLevel);
     } else {
-      this.#drawSun(ctx, w, h, now);
-      this.#drawClouds(ctx, clouds);
+      this.#drawSun(ctx, w, h, layout.riverTop, now, day);
+      this.#drawClouds(ctx, clouds, cloudFill);
     }
-    this.#drawRiver(ctx, layout, now);
-    this.#drawFish(ctx, layout, now);
-    this.#drawBank(ctx, layout, 'left');
-    this.#drawBank(ctx, layout, 'right');
-    this.#drawSheepFlock(ctx, layout, score, now);
+
+    // The landscape — with the day cycle drawn on its own layer first, so the
+    // time-of-day tint (morning gold, evening red, night blue) colors exactly
+    // the landscape: trees and the mast still cover a low sun, but the sun
+    // itself is never tinted.
+    const land = day == null ? ctx : this.#landLayer(w, h);
+    this.#drawRiver(land, layout, now);
+    this.#drawFish(land, layout, now);
+    this.#drawBank(land, layout, 'left');
+    this.#drawBank(land, layout, 'right');
+    this.#drawSheepFlock(land, layout, score, now);
     const cargo = this.#leftSheepScatter[score % CONFIG.SHEEP_MAX_SHOWN_LEFT].colors;
-    this.#drawBoat(ctx, layout, { boatPos, hasSheep, sailAnim, now, cargo });
+    this.#drawBoat(land, layout, { boatPos, hasSheep, sailAnim, now, cargo });
+    if (land !== ctx) {
+      land.save();
+      land.globalCompositeOperation = 'source-atop'; // only where landscape was drawn
+      land.fillStyle = look.tint;
+      land.fillRect(0, 0, w, h);
+      land.restore();
+      ctx.drawImage(land.canvas, 0, 0);
+    }
+
+    // HUD and state texts — on the night sky light, with a soft dark halo
+    ctx.save();
+    if (this.#text === TEXT_NIGHT) {
+      ctx.shadowColor = this.#text.halo;
+      ctx.shadowBlur = 8 * this.#s;
+    }
     this.#drawCounters(ctx, w, score, timeLeftSecs);
 
-    // Optional per-game caption shown only while actually playing — e.g. the
-    // tap game's "Tap as fast as you can!" reminder. The breath game simply
-    // doesn't pass one, so nothing is drawn here for it.
+    // Per-game caption shown only while actually playing ("Puste in das
+    // Segel!" / "Tippe so schnell du kannst!").
     if (state === STATE.PLAYING && hint) {
       this.#drawHint(ctx, w, h, hint);
     }
 
     switch (state) {
-      case STATE.IDLE:      return this.#drawIdle(ctx, w, h);
-      case STATE.COUNTDOWN: return this.#drawCountdown(ctx, w, h, countdownElapsed);
-      case STATE.GAME_OVER: return this.#drawGameOver(ctx, w, h, score);
+      case STATE.IDLE:      this.#drawIdle(ctx, w, h); break;
+      case STATE.COUNTDOWN: this.#drawCountdown(ctx, w, h, countdownElapsed); break;
+      case STATE.GAME_OVER: this.#drawGameOver(ctx, w, h, score); break;
     }
+    ctx.restore();
   }
 
   #layout(w, h) {
@@ -187,23 +283,101 @@ export class RiverCrossingRenderer {
 
   // ── Background ──────────────────────────────────────────────────────────────
 
-  #drawBackground(ctx, w, h, horizonY) {
+  #drawBackground(ctx, w, h, horizonY, look) {
+    // without the day cycle (look = null): the original pastel sky, pink at the horizon
+    const top = look?.top ?? COLORS.skyTop;
+    const horizon = look?.horizon ?? COLORS.bg;
     const g = ctx.createLinearGradient(0, 0, 0, horizonY);
-    g.addColorStop(0,    COLORS.skyTop);
-    g.addColorStop(0.65, COLORS.skyTop);
-    g.addColorStop(1,    COLORS.bg);
+    g.addColorStop(0,    top);
+    g.addColorStop(0.65, top);
+    g.addColorStop(1,    horizon);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   }
 
-  // A simple smiling sun, anchored in the top-left corner (clear of the
-  // time/score counters, which live top-right) but bouncing very softly in
-  // place.
-  #drawSun(ctx, w, h, now) {
+  #drawStars(ctx, w, horizonY, opacity, now) {
     const t = now / 1000;
-    const r  = Math.min(w, h) * 0.055;
-    const cx = w * 0.10 + Math.sin(t * 0.35) * r * 0.12;
-    const cy = h * 0.12 + Math.sin(t * 0.5 + 1.3) * r * 0.18;
+    ctx.save();
+    ctx.fillStyle = '#fffbe8';
+    for (const s of this.#stars) {
+      ctx.globalAlpha = opacity * (0.65 + 0.35 * Math.sin(t * 1.3 + s.phase));
+      ctx.beginPath();
+      ctx.arc(s.x * w, s.y * horizonY * 0.85, s.r * Math.max(1, this.#s * 1.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ── Day cycle ───────────────────────────────────────────────────────────────
+
+  #land = null; // offscreen layer for the landscape (day cycle only)
+
+  /** The cleared landscape layer, sized like the main canvas. */
+  #landLayer(w, h) {
+    if (!this.#land) this.#land = document.createElement('canvas').getContext('2d');
+    const c = this.#land.canvas;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    else this.#land.clearRect(0, 0, w, h);
+    return this.#land;
+  }
+
+  #dayValue = null;  // shown day value d (see DAY_KEYS), null = no day cycle yet
+  #dayLastNow = null;
+
+  /**
+   * Advances the shown day value towards where the game is: exactly the run
+   * progress while playing; after the run it moves on into the night over
+   * DAY_SET_S; when a new run is started from there, it winds quickly back
+   * to morning (during the countdown).
+   */
+  #advanceDay(state, progress, now) {
+    const target = state === STATE.GAME_OVER ? NIGHT_D : Math.max(0, Math.min(1, progress));
+    const dt = this.#dayLastNow == null ? 0 : Math.max(0, Math.min(0.1, (now - this.#dayLastNow) / 1000));
+    this.#dayLastNow = now;
+    let d = this.#dayValue;
+    if (d == null || state === STATE.PLAYING) d = target;
+    else if (target > d) d = Math.min(target, d + dt * (NIGHT_D - 1) / CONFIG.DAY_SET_S);
+    else d = target + (d - target) * Math.exp(-dt / 0.35);
+    if (Math.abs(d - target) < 1e-3) d = target;
+    this.#dayValue = d;
+    return d;
+  }
+
+  /**
+   * Where the sun is at day value d: on an elliptical arc from low left
+   * (d = 0) over the top (d = 0.5, `grow` > 1) to low right (d = 1), then
+   * sinking behind the river. `baseR` = the sun's largest radius at grow 1;
+   * it decides how far above the horizon the arc's ends are (face just
+   * clear of the water) and how low noon must be for the rays to fit.
+   */
+  #sunPlacement(w, h, horizonY, baseR, d) {
+    const [xStart, xEnd] = CONFIG.DAY_SUN_X;
+    const g = CONFIG.DAY_SUN_NOON_GROWTH;
+    const yLow = horizonY - baseR * 1.15;
+    const yNoon = Math.min(yLow, Math.max(h * CONFIG.DAY_SUN_NOON_Y, baseR * (1 + g) * 2));
+    if (d <= 1) {
+      const a = Math.PI * Math.max(0, d);
+      return {
+        cx: w * lerp(xStart, xEnd, (1 - Math.cos(a)) / 2),
+        cy: yLow - (yLow - yNoon) * Math.sin(a),
+        grow: 1 + g * Math.sin(a),
+      };
+    }
+    // after the run: sinks until even the rays are below the horizon
+    const s = easeInOut(Math.min(1, (d - 1) / (NIGHT_D - 1)));
+    return { cx: w * (xEnd + 0.02 * s), cy: lerp(yLow, horizonY + baseR * 2, s), grow: 1 };
+  }
+
+  // A simple smiling sun, bouncing very softly in place. With the day cycle
+  // it travels the day arc; without, it sits in the top-left corner (clear
+  // of the time/score counters, which live top-right).
+  #drawSun(ctx, w, h, horizonY, now, day) {
+    const t = now / 1000;
+    const base = Math.min(w, h) * 0.055;
+    const p = day == null ? { cx: w * 0.10, cy: h * 0.12, grow: 1 } : this.#sunPlacement(w, h, horizonY, base, day);
+    const r = base * p.grow;
+    const cx = p.cx + Math.sin(t * 0.35) * r * 0.12;
+    const cy = p.cy + Math.sin(t * 0.5 + 1.3) * r * 0.18;
 
     drawSun(ctx, cx, cy, r, { ink: COLORS.ink });
   }
@@ -216,10 +390,13 @@ export class RiverCrossingRenderer {
   #sunR = null;
   #sunLastNow = null;
 
-  #drawGuideSun(ctx, w, h, now, guide, level) {
+  #drawGuideSun(ctx, w, h, horizonY, now, day, guide, level) {
     const m = Math.min(w, h);
-    const rMin = m * CONFIG.GUIDE_SUN_MIN_R;
-    const rMax = m * CONFIG.GUIDE_SUN_MAX_R;
+    // with the day cycle: on the day arc, the whole breathing range a bit bigger around noon
+    const place = day == null ? null : this.#sunPlacement(w, h, horizonY, m * CONFIG.GUIDE_SUN_MAX_R, day);
+    const grow = place?.grow ?? 1;
+    const rMin = m * CONFIG.GUIDE_SUN_MIN_R * grow;
+    const rMax = m * CONFIG.GUIDE_SUN_MAX_R * grow;
 
     let target = rMax * (1 + 0.03 * Math.sin(now / 400)); // resting: full size, gentle pulse
     let mouth = 'smile';
@@ -233,11 +410,12 @@ export class RiverCrossingRenderer {
     this.#sunR = this.#sunR == null ? target : this.#sunR + (target - this.#sunR) * (1 - Math.exp(-dt / 0.08));
     const r = this.#sunR;
 
-    // Room for the longest rays (≈1.95 r at full breath level) at full size.
+    // Without the day cycle: in the corner, with room for the longest rays
+    // (≈1.95 r at full breath level) at full size.
     const reach = rMax * 2;
     const t = now / 1000;
-    const cx = Math.max(w * 0.10, reach) + Math.sin(t * 0.35) * r * 0.06;
-    const cy = Math.max(h * 0.12, reach) + Math.sin(t * 0.5 + 1.3) * r * 0.08;
+    const cx = (place?.cx ?? Math.max(w * 0.10, reach)) + Math.sin(t * 0.35) * r * 0.06;
+    const cy = (place?.cy ?? Math.max(h * 0.12, reach)) + Math.sin(t * 0.5 + 1.3) * r * 0.08;
     drawSun(ctx, cx, cy, r, {
       ink: COLORS.ink,
       lineScale: Math.max(1, r / 40),
@@ -246,9 +424,9 @@ export class RiverCrossingRenderer {
     });
   }
 
-  #drawClouds(ctx, clouds) {
+  #drawClouds(ctx, clouds, fill) {
     if (!clouds) return;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = fill;
     ctx.strokeStyle = COLORS.inkFaint;
     ctx.lineWidth = 2;
     for (const c of clouds) {
@@ -555,17 +733,17 @@ export class RiverCrossingRenderer {
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
 
-    ctx.fillStyle = COLORS.inkSoft;
+    ctx.fillStyle = this.#text.soft;
     ctx.font = font(200, 13, s);
     ctx.fillText('Zeit', x, 14 * s);
-    ctx.fillStyle = COLORS.ink;
+    ctx.fillStyle = this.#text.ink;
     ctx.font = font(300, 26, s);
     ctx.fillText(`${mm}:${ss}`, x, 30 * s);
 
-    ctx.fillStyle = COLORS.inkSoft;
+    ctx.fillStyle = this.#text.soft;
     ctx.font = font(200, 13, s);
     ctx.fillText('Punkte', x, 70 * s);
-    ctx.fillStyle = COLORS.ink;
+    ctx.fillStyle = this.#text.ink;
     ctx.font = font(300, 40, s);
     ctx.fillText(score, x, 86 * s);
     ctx.restore();
@@ -573,7 +751,7 @@ export class RiverCrossingRenderer {
 
   #drawHint(ctx, w, h, text) {
     ctx.save();
-    ctx.fillStyle = COLORS.ink;
+    ctx.fillStyle = this.#text.ink;
     ctx.font = font(400, 36, this.#s);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
@@ -584,7 +762,7 @@ export class RiverCrossingRenderer {
   // ── State overlays ──────────────────────────────────────────────────────────
 
   #drawIdle(ctx, w, h) {
-    ctx.fillStyle = COLORS.inkSoft;
+    ctx.fillStyle = this.#text.soft;
     ctx.font = font(300, 20, this.#s);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -600,7 +778,7 @@ export class RiverCrossingRenderer {
     else                     label = 'LOS!';
 
     ctx.save();
-    ctx.fillStyle    = COLORS.ink;
+    ctx.fillStyle    = this.#text.ink;
     ctx.font         = font(300, 80, this.#s);
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
@@ -613,10 +791,10 @@ export class RiverCrossingRenderer {
     ctx.save();
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle    = COLORS.ink;
+    ctx.fillStyle    = this.#text.ink;
     ctx.font         = font(300, 42, this.#s);
     ctx.fillText(`Transportierte Schafe: ${score}`, cx, cy);
-    ctx.fillStyle    = COLORS.inkSoft;
+    ctx.fillStyle    = this.#text.soft;
     ctx.font         = font(200, 14, this.#s);
     ctx.fillText('Tippe, um nochmal zu spielen', cx, cy + 40 * this.#s);
     ctx.restore();

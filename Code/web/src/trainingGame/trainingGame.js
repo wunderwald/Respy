@@ -1,6 +1,6 @@
 import { GaussianSmoother }     from '../shared/signal/GaussianSmoother.js';
 import { CONFIG, STATE }        from './trainingGame_config.js';
-import { RiverCrossingRenderer } from '../shared/riverCrossing/RiverCrossingRenderer.js';
+import { RiverCrossingRenderer, dayCycleInfo } from '../shared/riverCrossing/RiverCrossingRenderer.js';
 import { RunRecorder, round, sig, mean, sum } from '../shared/recording/RunRecorder.js';
 
 // ── TrainingGame — River Crossing ───────────────────────────────────────────
@@ -132,6 +132,7 @@ export class TrainingGame {
           forward_speed_pos_per_s: round(this.#forwardSpeed, 6),
           current_speed_pos_per_s: round(this.#currentSpeed, 6),
           breath_guide: this.#guideInfo(),
+          day_cycle: dayCycleInfo(),
         },
       },
       detection: {
@@ -324,6 +325,11 @@ export class TrainingGame {
         inhaleS: 30 / CONFIG.TARGET_BPM,
         t: this.#state === STATE.PLAYING ? (now - this.#playStartTime) / 1000 : null,
       } : null,
+      // Day cycle: morning at the run start, sundown at its end (renderer
+      // turns it into sun position, sky colors and tint).
+      dayProgress: this.#state === STATE.PLAYING
+        ? (now - this.#playStartTime) / (CONFIG.GAME_DURATION_SECS * 1000)
+        : this.#state === STATE.GAME_OVER ? 1 : 0,
       breathLevel: this.#state === STATE.PLAYING ? this.#smoother.value : 0,
     };
   }

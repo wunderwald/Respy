@@ -1,5 +1,5 @@
 import { CONFIG, STATE }         from './trainingGameControl_config.js';
-import { RiverCrossingRenderer } from '../shared/riverCrossing/RiverCrossingRenderer.js';
+import { RiverCrossingRenderer, dayCycleInfo } from '../shared/riverCrossing/RiverCrossingRenderer.js';
 import { RunRecorder, round, mean, sum } from '../shared/recording/RunRecorder.js';
 
 // ── TrainingGameControl — River Crossing (Tap) ──────────────────────────────
@@ -92,7 +92,7 @@ export class TrainingGameControl {
       ...base,
       config: {
         ...CONFIG,
-        derived: { breath_guide: this.#guideInfo() },
+        derived: { breath_guide: this.#guideInfo(), day_cycle: dayCycleInfo() },
       },
       detection: {
         method: 'pushing while at least count_threshold taps fall within the last window_ms',
@@ -293,6 +293,11 @@ export class TrainingGameControl {
         inhaleS: 30 / CONFIG.SUN_GUIDE_BPM,
         t: this.#state === STATE.PLAYING ? (now - this.#playStartTime) / 1000 : null,
       } : null,
+      // Day cycle: morning at the run start, sundown at its end (renderer
+      // turns it into sun position, sky colors and tint).
+      dayProgress: this.#state === STATE.PLAYING
+        ? (now - this.#playStartTime) / (CONFIG.GAME_DURATION_SECS * 1000)
+        : this.#state === STATE.GAME_OVER ? 1 : 0,
     };
   }
 
