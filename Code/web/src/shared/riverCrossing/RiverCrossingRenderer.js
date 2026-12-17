@@ -384,9 +384,9 @@ export class RiverCrossingRenderer {
 
   // The sun as breathing guide — same animation as in the calibration: it
   // shrinks with an "o" mouth while breathing out and grows smiling while
-  // breathing in. Bigger range than the plain sun, so it sits a bit further
-  // in from the corner; the radius is eased so switching between resting
-  // (not playing) and guiding never jumps.
+  // breathing in. Its size follows the target breathing curve exactly (the
+  // game's guide clock, never game events); when not playing it rests at
+  // full size. Bigger range than the plain sun.
   #sunR = null;
   #sunLastNow = null;
 
@@ -405,9 +405,14 @@ export class RiverCrossingRenderer {
       if (phase === 'out') { target = lerp(rMax, rMin, easeInOut(p)); mouth = 'blow'; }
       else target = lerp(rMin, rMax, easeInOut(p));
     }
+    // While guiding, the size is exactly the target curve at this frame (no
+    // smoothing lag). Only the switch back to resting (run over) is eased;
+    // resting → guiding needs none, the guide starts at full size.
     const dt = this.#sunLastNow == null ? 0 : Math.min(0.1, (now - this.#sunLastNow) / 1000);
     this.#sunLastNow = now;
-    this.#sunR = this.#sunR == null ? target : this.#sunR + (target - this.#sunR) * (1 - Math.exp(-dt / 0.08));
+    this.#sunR = guide.t != null || this.#sunR == null
+      ? target
+      : this.#sunR + (target - this.#sunR) * (1 - Math.exp(-dt / 0.08));
     const r = this.#sunR;
 
     // Without the day cycle: in the corner, with room for the longest rays

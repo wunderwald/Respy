@@ -37,7 +37,7 @@ python db_roundtrip.py --url https://<site>/api/runs.php   # end-to-end test of 
 **ERROR**: the stored data is inconsistent or incomplete:
 - The columns (run_id, game, start/end time, sheep, …) differ from the stored document.
 - Time-series columns have different lengths, time runs backwards, or samples fall outside the run.
-- Values are out of range (`norm`, `smoothed`, `boat_pos` outside 0–1; `is_exhale`/`is_pushing` not 0/1).
+- Values are out of range (`norm`, `smoothed`, `boat_pos` outside 0–1; `is_exhale`/`target_exhale`/`is_pushing` not 0/1).
 - The events don't start with `run_start` or don't end with `run_end`, are out of time order, or have unknown types.
 - `exhale_start`/`exhale_end` (or `push_start`/`push_end`) don't alternate, nor do `sheep_picked_up`/`sheep_delivered`.
 - The number of `sheep_delivered` events differs from the summary.
@@ -60,7 +60,7 @@ game_runs_export/
   2026-12-16_17-07-38_breath_70d2f837/       <start, Vienna time>_<variant>_<first 8 chars of run_id>
     run.json                                 device, audio, calibration, config, detection, summary
     events.csv                               t_ms, type, + event details (duration_ms, sheep_delivered, …)
-    timeseries.csv                           breath: t_ms, raw, norm, smoothed, is_exhale, boat_pos
+    timeseries.csv                           breath: t_ms, raw, norm, smoothed, is_exhale, target_exhale, boat_pos
                                              tap:    t_ms, taps_in_window, is_pushing, boat_pos
     calibration_samples.csv                  breath only: phase (inhale/exhale), index, raw
 ```

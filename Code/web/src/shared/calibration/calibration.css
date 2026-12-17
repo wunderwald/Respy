@@ -50,6 +50,29 @@
   aspect-ratio: 1;
 }
 
+.calibration-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: clamp(40px, 11vmin, 84px);
+}
+
+.calibration-countdown {
+  font-size: clamp(36px, 10vmin, 76px);
+  font-weight: 300;
+  line-height: 1;
+  color: #c43d73;
+  animation: calibration-pop 1s ease-out;
+}
+
+@keyframes calibration-pop {
+  0%   { opacity: 0; transform: scale(0.6); }
+  20%  { opacity: 1; transform: scale(1.08); }
+  35%  { transform: scale(1); }
+  85%  { opacity: 1; }
+  100% { opacity: 0.25; }
+}
+
 .calibration-dots {
   display: flex;
   gap: 10px;

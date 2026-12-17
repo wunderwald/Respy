@@ -60,7 +60,7 @@ A per-game build has the same layout as the full build (`<game>/index.html`, `as
 
 | Game | Input | Description |
 |---|---|---|
-| River Crossing | Mic (breath) | Blow into the mic to push a boat across a river against the current; sustained slow exhales entrain slow breathing. |
+| River Crossing | Mic (breath) | Blow into the mic to push a boat across a river against the current; sustained slow exhales entrain slow breathing. The sun shows the target rhythm (`TARGET_BPM`, 3 s out / 3 s in), and the boat is timed to it: breathing with the sun delivers one sheep per breath, and after an interrupted crossing the game is back in step within one breath. |
 | River Crossing (Tap) | Touch/tap | Same boat/river/sheep scene and physics, but tapping fast enough (instead of blowing) pushes the boat — a mic-free control condition. |
 
 Both share the same scene rendering and boat-physics model (see `src/shared/riverCrossing/`). Their code lives in `src/trainingGame/` (breath) and `src/trainingGameControl/` (tap). Those names are also the `game` values in the uploaded data, so they stay as they are.
@@ -75,7 +75,7 @@ src/
   shared/
     signal/          GaussianSmoother, RollingMean
     mic/              useMicBreathSignal hook + the AudioWorklet envelope processor
-    calibration/      MicCalibration — the "blow into the mic" calibration flow
+    calibration/      MicCalibration — the "breathe with the sun" calibration flow (intro + 3-2-1, then breaths)
     riverCrossing/    shared scene renderer + visual config (river/bank/sheep/boat/trees)
     ui/               GamePage (mic games) / TapGamePage (tap games) — shared page shells
     recording/        run recording, upload queue, upload to api/runs.php

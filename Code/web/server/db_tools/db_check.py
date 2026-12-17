@@ -101,7 +101,7 @@ def check_run(row, doc):
             values = [v for v in columns.get(name, []) if v is not None]
             if values and (min(values) < 0 or max(values) > 1):
                 errors.append(f"{name} outside [0, 1] (min {min(values)}, max {max(values)})")
-        for name in ("is_exhale", "is_pushing"):
+        for name in ("is_exhale", "target_exhale", "is_pushing"):
             if name in columns and set(columns[name]) - {0, 1}:
                 errors.append(f"{name} has values other than 0/1")
 

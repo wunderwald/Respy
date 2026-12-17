@@ -2,6 +2,7 @@ import { GaussianSmoother }     from '../shared/signal/GaussianSmoother.js';
 import { CONFIG, STATE }        from './trainingGame_config.js';
 import { RiverCrossingRenderer, dayCycleInfo } from '../shared/riverCrossing/RiverCrossingRenderer.js';
 import { RunRecorder, round, sig, mean, sum } from '../shared/recording/RunRecorder.js';
+import { breathGuidePhase } from '../shared/riverCrossing/sun.js';
 
 // ── TrainingGame — River Crossing ───────────────────────────────────────────
 // A ship ferries sheep from the right bank to the left bank against a river
@@ -32,7 +33,8 @@ export class TrainingGame {
   #exhaleStart = null; // performance.now() of the current exhale's onset
 
   // data export — one mic sample per row while PLAYING
-  #rec = new RunRecorder(['raw', 'norm', 'smoothed', 'is_exhale', 'boat_pos']);
+  // target_exhale: the target breathing curve at that sample (1 = breathe out, 0 = in) — what the sun shows
+  #rec = new RunRecorder(['raw', 'norm', 'smoothed', 'is_exhale', 'target_exhale', 'boat_pos']);
 
   // boat
   #boatPos = 0;   // 0 = docked right, 1 = docked left
@@ -40,7 +42,8 @@ export class TrainingGame {
   #hasSheep = true;
   #sailAnim = 0;  // 0..1, eased toward #blowing for smooth sail motion
   #forwardSpeed;  // pos/sec while blowing
-  #currentSpeed;  // pos/sec while not blowing (gentler than forward)
+  #currentSpeed;  // pos/sec while not blowing, sheep on board (gentle drift)
+  #returnSpeed;   // pos/sec while not blowing, sheep delivered (the way back)
 
   // background
   #clouds = [];
@@ -59,8 +62,11 @@ export class TrainingGame {
     this.#onStateChange = onStateChange;
     this.#initClouds();
 
-    const halfPeriodSec = 30 / CONFIG.TARGET_BPM; // (60 / BPM) / 2
-    this.#forwardSpeed = 1 / halfPeriodSec;
+    // Speeds such that, starting at rest, the eased boat covers the whole
+    // river in exactly the crossing/return time (see CONFIG: boat physics).
+    const half = 30 / CONFIG.TARGET_BPM; // (60 / BPM) / 2
+    this.#forwardSpeed = speedForTrip(half - CONFIG.CROSSING_SLACK_S, CONFIG.BOAT_ACCEL_TAU_SECS);
+    this.#returnSpeed  = speedForTrip(half - CONFIG.RETURN_SLACK_S, CONFIG.BOAT_COAST_TAU_SECS);
     this.#currentSpeed = this.#forwardSpeed * CONFIG.CURRENT_SPEED_FACTOR;
 
     requestAnimationFrame((t) => this.#rafLoop(t));
@@ -107,6 +113,7 @@ export class TrainingGame {
       norm: round(value, 4),
       smoothed: round(v, 4),
       is_exhale: this.#blowing ? 1 : 0,
+      target_exhale: this.#guideAt(now).phase === 'out' ? 1 : 0,
       boat_pos: round(this.#boatPos, 4),
     });
   }
@@ -129,8 +136,11 @@ export class TrainingGame {
         ...CONFIG,
         derived: {
           target_exhale_s: 30 / CONFIG.TARGET_BPM,
+          crossing_s: 30 / CONFIG.TARGET_BPM - CONFIG.CROSSING_SLACK_S,
+          return_s: 30 / CONFIG.TARGET_BPM - CONFIG.RETURN_SLACK_S,
           forward_speed_pos_per_s: round(this.#forwardSpeed, 6),
           current_speed_pos_per_s: round(this.#currentSpeed, 6),
+          return_speed_pos_per_s: round(this.#returnSpeed, 6),
           breath_guide: this.#guideInfo(),
           day_cycle: dayCycleInfo(),
         },
@@ -249,12 +259,20 @@ export class TrainingGame {
     // first. Ramping up when blowing starts stays snappy (small tau);
     // decaying away when it stops is deliberately slow (large tau) — that's
     // the "a little more momentum" forgiveness.
-    const targetVel = this.#blowing ? this.#forwardSpeed : -this.#currentSpeed;
+    // Not blowing: with the sheep on board the current only drifts the boat
+    // back gently; once it's delivered, the boat heads back within one breath in.
+    const targetVel = this.#blowing ? this.#forwardSpeed
+      : -(this.#hasSheep ? this.#currentSpeed : this.#returnSpeed);
     const tau = this.#blowing ? CONFIG.BOAT_ACCEL_TAU_SECS : CONFIG.BOAT_COAST_TAU_SECS;
     const alpha = 1 - Math.exp(-dt / tau);
     this.#boatVel += (targetVel - this.#boatVel) * alpha;
 
     this.#boatPos = Math.max(0, Math.min(1, this.#boatPos + this.#boatVel * dt));
+    // The boat stops at the banks: no momentum is stored while pushed
+    // against one, so the next trip always starts from rest, in step with
+    // the breath that starts it.
+    if (this.#boatPos >= 1) this.#boatVel = Math.min(0, this.#boatVel);
+    if (this.#boatPos <= 0) this.#boatVel = Math.max(0, this.#boatVel);
 
     if (this.#boatPos >= 1 && this.#hasSheep) {
       this.#hasSheep = false;
@@ -310,35 +328,56 @@ export class TrainingGame {
       sailAnim:         this.#sailAnim,
       clouds:           this.#clouds,
       now,
-      // Only during actual gameplay — coaches the paced breathing: exhale to
-      // carry the sheep across, inhale while the current drifts the boat back.
-      // Tied to the trip (sheep on board or not), not to the live blowing
-      // state: a pause mid-crossing keeps the exhale prompt until the sheep
-      // is delivered, and the inhale prompt stays until the boat is back.
-      hint: this.#state === STATE.PLAYING
-        ? (this.#hasSheep ? 'Puste in das Segel!' : 'Atme ein')
-        : null,
+      hint: this.#state === STATE.PLAYING ? this.#hint(now) : null,
       // Sun as breathing guide: timed from the run start (t = 0 → start of
       // the first breath out); rays follow the live (smoothed) breath level.
       breathGuide: CONFIG.SUN_BREATH_GUIDE ? {
         exhaleS: 30 / CONFIG.TARGET_BPM,
         inhaleS: 30 / CONFIG.TARGET_BPM,
-        t: this.#state === STATE.PLAYING ? (now - this.#playStartTime) / 1000 : null,
+        t: this.#state === STATE.PLAYING ? this.#guideT(now) : null,
       } : null,
-      // Day cycle: morning at the run start, sundown at its end (renderer
-      // turns it into sun position, sky colors and tint).
-      dayProgress: this.#state === STATE.PLAYING
-        ? (now - this.#playStartTime) / (CONFIG.GAME_DURATION_SECS * 1000)
-        : this.#state === STATE.GAME_OVER ? 1 : 0,
       breathLevel: this.#state === STATE.PLAYING ? this.#smoother.value : 0,
     };
   }
 
-  /** The breathing guide's timing, for the run data: phase at t_ms = ((t_ms/1000) mod cycle_s) < exhale_s ? out : in. */
+  // Caption while playing — coaches the paced breathing: exhale to carry the
+  // sheep across, inhale while the boat drifts back. While the boat travels
+  // it's tied to the trip (sheep on board or not), not to the live blowing
+  // state: a pause mid-crossing keeps the exhale prompt until the sheep is
+  // delivered, and the inhale prompt stays until the boat is back. While the
+  // boat waits at a bank (it arrives a little before the sun switches, see
+  // CROSSING_SLACK_S / RETURN_SLACK_S) it follows the sun, so text and sun
+  // never contradict each other when the child breathes with the sun.
+  #hint(now) {
+    const docked = this.#boatPos <= 0 || this.#boatPos >= 1;
+    const out = CONFIG.SUN_BREATH_GUIDE && docked ? this.#guideAt(now).phase === 'out' : this.#hasSheep;
+    return out ? 'Puste in das Segel!' : 'Atme ein';
+  }
+
+  // The target breathing curve — one clock for the sun and the recorded
+  // target_exhale column: starts with breathing out at the run start
+  // (t_ms = 0), then strictly alternates. It never depends on what happens
+  // in the game (interrupted crossings, pauses, missed breaths).
+  #guideT(now) { return (now - this.#playStartTime) / 1000; }
+  #guideAt(now) {
+    const half = 30 / CONFIG.TARGET_BPM;
+    return breathGuidePhase(this.#guideT(now), half, half);
+  }
+
+  /** The breathing guide's timing, for the run data: phase at t_ms = ((t_ms/1000) mod cycle_s) < exhale_s ? out : in (also recorded per sample as target_exhale). */
   #guideInfo() {
     const half = 30 / CONFIG.TARGET_BPM;
     return { enabled: CONFIG.SUN_BREATH_GUIDE, starts_with: 'exhale', exhale_s: half, inhale_s: half, cycle_s: 2 * half };
   }
+}
+
+/**
+ * Top speed (river widths/s) at which a boat starting at rest, easing
+ * towards it with time constant tau, covers the whole river in tripS seconds:
+ * distance(t) = v · (t − tau · (1 − e^(−t/tau))).
+ */
+function speedForTrip(tripS, tau) {
+  return 1 / (tripS - tau * (1 - Math.exp(-tripS / tau)));
 }
 
 export default TrainingGame;

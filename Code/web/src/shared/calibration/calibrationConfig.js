@@ -5,10 +5,11 @@ export const CALIBRATION_CONFIG = {
   // "breathe out through your mouth" (sun shrinks — measures the blow level).
   // No hold phases between them.
   INTRO_MS: 4000,     // "Breathe with the sun" instructions before the first breath
+  COUNTDOWN_S: 3,     // then a 3-2-1 countdown (instructions stay up), then the first breath in
   // 10 breaths/min (6 s per cycle)
   INHALE_MS: 3000,
   EXHALE_MS: 3000,
-  CYCLES: 3,          // ~22 s total including the intro
+  CYCLES: 3,          // ~25 s total including intro and countdown
   // Samples from the first part of each phase are discarded: children react
   // late to the prompt, and the tail of the previous exhale would otherwise
   // leak into the next inhale's "quiet" measurement.
