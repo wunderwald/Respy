@@ -69,7 +69,7 @@ def load_doc(conn, row_id):
     return json.loads(rows[0]["data"]) if rows else None
 
 
-def select_ids(conn, run_ids=None, since=None, game=None, last=None, subject=None):
+def select_ids(conn, run_ids=None, since=None, game=None, last=None, subject=None, status=None):
     """Row ids (oldest first) matching the common filters of the tools."""
     where, params = [], []
     if run_ids:
@@ -84,6 +84,9 @@ def select_ids(conn, run_ids=None, since=None, game=None, last=None, subject=Non
     if subject:
         where.append("subject_id = %s")
         params.append(subject)
+    if status:
+        where.append("status = %s")
+        params.append(status)
     sql = "SELECT id FROM game_runs" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY started_at, id"
     ids = [r["id"] for r in query(conn, sql, params)]
     return ids[-last:] if last else ids
@@ -92,7 +95,10 @@ def select_ids(conn, run_ids=None, since=None, game=None, last=None, subject=Non
 def add_filter_args(parser):
     parser.add_argument("--run_id", "--run-id", nargs="+", help="only these runs (run_id values)")
     parser.add_argument("--since", help="only runs started at or after this UTC time, e.g. 2026-12-17 or '2026-12-17 08:00'")
-    parser.add_argument("--game", help="only this game or variant: trainingGame, trainingGameControl, breath or tap")
+    parser.add_argument("--game", help="only this game or variant: trainingGame, trainingGameControl, micCalibration "
+                                       "(calibration attempts), breath, tap or sun (= micCalibration)")
+    parser.add_argument("--status", choices=["complete", "partial"],
+                        help="only finished runs (complete) or runs stopped early (partial)")
     parser.add_argument("--subject", help="only runs of this subject ID")
     parser.add_argument("--last", type=int, help="only the N most recent runs (after the other filters)")
     parser.add_argument("--db_local", "--db-local", type=Path, default=DB_LOCAL,

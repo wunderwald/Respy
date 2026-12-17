@@ -6,8 +6,11 @@ Read-only on the database. Writes into OUTPUT_DIR:
       run.json                   everything except events and time series (device, calibration, config, …)
       events.csv                 one row per event
       timeseries.csv             one row per sample
-      calibration_samples.csv    breath runs only: the raw calibration samples
-Runs that already have a folder are skipped unless --overwrite is given.
+      calibration_samples.csv    breath runs only: the raw calibration samples used for the range
+Calibration attempts (game micCalibration, variant sun) are exported the same way: their timeseries.csv has the raw
+mic level of every frame with the phase shown (countdown / in / out) and whether it counted (used).
+Runs that already have a folder are skipped unless --overwrite is given — except a folder of a run that was 'partial'
+when exported and has grown since (e.g. now complete): that one is exported again.
 """
 import argparse
 import csv
@@ -72,7 +75,7 @@ def main():
     setup_logging(args.verbose)
 
     conn = connect(args.db_local)
-    ids = select_ids(conn, args.run_id, args.since, args.game, args.last, args.subject)
+    ids = select_ids(conn, args.run_id, args.since, args.game, args.last, args.subject, args.status)
     args.output.mkdir(parents=True, exist_ok=True)
     log.info("Exporting %d run(s) to %s", len(ids), args.output.resolve())
 
@@ -84,14 +87,22 @@ def main():
         subject = "".join(c if c.isalnum() or c in "-_" else "_" for c in (doc.get("subject_id") or "nosubject"))
         folder = args.output / f"{subject}_{started}_{doc.get('variant')}_{row['run_id'][:8]}"
         summary = doc.get("summary") or {}
+        status = doc.get("status", "complete")
+        duration = (doc.get("time") or {}).get("duration_s")
         index.append({"folder": folder.name, "id": row["id"], "run_id": row["run_id"],
                       "subject_id": doc.get("subject_id"),
                       "session_id": doc.get("session_id"), "run_index": doc.get("run_index"),
-                      "game": doc.get("game"), "variant": doc.get("variant"),
-                      "started_vienna": local_time(row["started_at"]),
-                      "duration_s": (doc.get("time") or {}).get("duration_s"), **summary})
+                      "game": doc.get("game"), "variant": doc.get("variant"), "status": status,
+                      "started_vienna": local_time(row["started_at"]), "duration_s": duration,
+                      # scalar summary values only (calibration summaries also hold nested stats)
+                      **{k: v for k, v in summary.items() if not isinstance(v, (dict, list))}})
         if folder.exists():
-            if not args.overwrite:
+            try:
+                before = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                before = {}
+            grown = (before.get("status", "complete"), (before.get("time") or {}).get("duration_s")) != (status, duration)
+            if not args.overwrite and not grown:
                 skipped += 1
                 log.debug("skip %s (exists)", folder.name)
                 continue

@@ -3,10 +3,13 @@
 Steps:
   1. GET the endpoint             -> must answer 405 "POST only" (PHP runs, config found)
   2. GET api/config.php           -> must not reveal the database password
-  3. POST a realistic test run    -> 201 "stored"
-  4. read it back from the database and compare it with what was sent
-  5. POST the same run again      -> 200 "duplicate" (retries aren't stored twice)
-  6. delete the test row (skip with --keep)
+  3. POST the first half of a test run as a checkpoint (status partial) -> 201 "stored"
+  4. POST the whole run (status complete) -> 200 "updated", replaces the checkpoint
+  5. read it back from the database and compare it with what was sent
+  6. POST the old checkpoint again (arriving late) -> 200 "duplicate", the complete run stays
+  7. POST the complete run again  -> 200 "duplicate" (retries aren't stored twice)
+  8. POST a test calibration record -> 201 "stored"
+  9. delete the test rows (skip with --keep)
 
 The test run is marked as such (device.user_agent = "DB-ROUNDTRIP-TEST"), so db_check.py flags it if it's kept.
 Exit code 1 if any step fails.
@@ -81,6 +84,50 @@ def make_test_run(variant, seconds):
     return doc
 
 
+def checkpoint_of(doc, fraction):
+    """The same run as a checkpoint taken after `fraction` of it (status partial, no run_end yet)."""
+    cut_ms = doc["time"]["duration_s"] * 1000 * fraction
+    ts = doc["timeseries"]
+    keep = sum(1 for t in ts["t_ms"] if t <= cut_ms)
+    start = datetime.fromisoformat(doc["time"]["started_at"].replace("Z", "+00:00"))
+    part = json.loads(json.dumps(doc))
+    part["status"] = "partial"
+    part["time"]["duration_s"] = round(cut_ms / 1000, 3)
+    part["time"]["ended_at"] = iso(start + timedelta(milliseconds=cut_ms))
+    part["events"] = [e for e in doc["events"] if e["t_ms"] <= cut_ms and e["type"] != "run_end"]
+    part["timeseries"] = {k: (v[:keep] if isinstance(v, list) else v) for k, v in ts.items()}
+    part["timeseries"]["n_samples"] = keep
+    return part
+
+
+def make_test_calibration():
+    """A calibration record shaped like MicCalibration's (game micCalibration), synthetic values."""
+    end = datetime.now(timezone.utc).replace(microsecond=0)
+    start = end - timedelta(seconds=21)
+    t, phase, cycle, raw, used = [], [], [], [], []
+    for i in range(21 * 60):
+        ms = i * 1000 / 60
+        k = ms - 3000
+        ph = "countdown" if k < 0 else ("in" if (k % 6000) < 3000 else "out")
+        t.append(round(ms, 1)); phase.append(ph); cycle.append(None if k < 0 else int(k // 6000))
+        raw.append(round((0.03 if ph == "out" else 0.004) + random.random() * 0.002, 6))
+        used.append(int(ph != "countdown" and (k % 3000) >= 700))
+    return {
+        "schema_version": 1, "run_id": str(uuid.uuid4()), "status": "complete",
+        "game": "micCalibration", "variant": "sun",
+        "subject_id": TEST_AGENT, "session_id": str(uuid.uuid4()), "run_index": 1, "exported_at": iso(end),
+        "time": {"started_at": iso(start), "ended_at": iso(end), "started_at_epoch_ms": start.timestamp() * 1000,
+                 "duration_s": 21, "timezone": "Europe/Vienna", "utc_offset_min": 60},
+        "device": {"user_agent": TEST_AGENT}, "audio": {"device_label": TEST_AGENT},
+        "config": {"COUNTDOWN_S": 3, "CYCLES": 3},
+        "summary": {"attempt": 1, "outcome": "passed", "warnings": [], "decision": None},
+        "events": [{"t_ms": 0, "type": "calibration_start", "attempt": 1},
+                   {"t_ms": 21000, "type": "calibration_end"}],
+        "timeseries": {"n_samples": len(t), "effective_rate_hz": 60, "t_ms": t, "raw": raw, "phase": phase,
+                       "cycle": cycle, "used": used},
+    }
+
+
 def http(url, body=None):
     """(status, text) of a GET (body None) or JSON POST."""
     data = None if body is None else json.dumps(body).encode()
@@ -122,18 +169,27 @@ def main():
     step("password" not in text, f"GET config.php -> {status}, {'password VISIBLE!' if 'password' in text else 'nothing revealed'}")
 
     doc = make_test_run(args.variant, args.seconds)
+    doc["status"] = "complete"
+    part = checkpoint_of(doc, 0.5)
     body_mb = len(json.dumps(doc)) / 1048576
-    status, text = http(args.url, doc)
-    if not step(status == 201 and '"stored"' in text, f"POST test run ({body_mb:.2f} MB, run_id {doc['run_id']}) -> {status} {text[:80]}"):
+    status, text = http(args.url, part)
+    if not step(status == 201 and '"stored"' in text,
+                f"POST checkpoint (half the run, partial, run_id {doc['run_id']}) -> {status} {text[:80]}"):
         return 1
+    status, text = http(args.url, doc)
+    step(status == 200 and '"updated"' in text, f"POST complete run ({body_mb:.2f} MB) -> {status} {text[:80]}")
+    cal = make_test_calibration()
 
     conn = connect(args.db_local)
     try:
-        rows = query(conn, """SELECT id, subject_id, game, variant, started_at, duration_s, sheep_delivered, data
+        rows = query(conn, """SELECT id, subject_id, game, variant, status, started_at, duration_s, sheep_delivered,
+                                     updated_at, data
                               FROM game_runs WHERE run_id = %s""", (doc["run_id"],))
         if step(len(rows) == 1, f"database has {len(rows)} row(s) for the run"):
             row = rows[0]
-            step(json.loads(row["data"]) == doc, "stored document is identical to the one sent")
+            step(json.loads(row["data"]) == doc, "stored document is the complete run, identical to the one sent")
+            step(row["status"] == "complete" and row["updated_at"] is not None and float(row["duration_s"]) == args.seconds,
+                 f"status/duration/updated_at = {row['status']}/{row['duration_s']}/{row['updated_at']}")
             expected = datetime.fromisoformat(doc["time"]["started_at"].replace("Z", "+00:00")).replace(tzinfo=None)
             step(row["started_at"] == expected, f"started_at column {row['started_at']} = sent time (UTC)")
             step((row["subject_id"], row["game"], row["variant"], row["sheep_delivered"])
@@ -141,17 +197,29 @@ def main():
                  f"columns subject_id/game/variant/sheep_delivered = "
                  f"{row['subject_id']}/{row['game']}/{row['variant']}/{row['sheep_delivered']}")
 
+        status, text = http(args.url, part)
+        step(status == 200 and '"duplicate"' in text, f"POST the old checkpoint again (late) -> {status} {text[:80]}")
         status, text = http(args.url, doc)
-        step(status == 200 and '"duplicate"' in text, f"POST same run again -> {status} {text[:80]}")
-        [count] = query(conn, "SELECT COUNT(*) AS n FROM game_runs WHERE run_id = %s", (doc["run_id"],))
-        step(count["n"] == 1, f"still {count['n']} row for the run after the retry")
+        step(status == 200 and '"duplicate"' in text, f"POST complete run again -> {status} {text[:80]}")
+        [row] = query(conn, "SELECT COUNT(*) AS n, MAX(status) AS status, MAX(duration_s) AS d FROM game_runs WHERE run_id = %s",
+                      (doc["run_id"],))
+        step(row["n"] == 1 and row["status"] == "complete" and float(row["d"]) == args.seconds,
+             f"still {row['n']} row, {row['status']}, {row['d']} s after the late checkpoint and the retry")
+
+        status, text = http(args.url, cal)
+        step(status == 201 and '"stored"' in text, f"POST calibration record -> {status} {text[:80]}")
+        rows = query(conn, "SELECT game, variant, status, data FROM game_runs WHERE run_id = %s", (cal["run_id"],))
+        step(len(rows) == 1 and json.loads(rows[0]["data"]) == cal and rows[0]["game"] == "micCalibration",
+             "calibration record stored identically")
     finally:
         if args.keep:
-            log.info("Kept the test row (run_id %s). Delete later in phpMyAdmin or with --keep left out.", doc["run_id"])
+            log.info("Kept the test rows (run_id %s, %s). Delete later in phpMyAdmin or with --keep left out.",
+                     doc["run_id"], cal["run_id"])
         else:
             with conn.cursor() as cur:
-                deleted = cur.execute("DELETE FROM game_runs WHERE run_id = %s AND JSON_VALUE(data, '$.device.user_agent') = %s",
-                                      (doc["run_id"], TEST_AGENT))
+                deleted = cur.execute("DELETE FROM game_runs WHERE run_id IN (%s, %s) "
+                                      "AND JSON_VALUE(data, '$.device.user_agent') = %s",
+                                      (doc["run_id"], cal["run_id"], TEST_AGENT))
             log.info("Deleted %d test row(s).", deleted)
         conn.close()
 

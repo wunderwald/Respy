@@ -1,8 +1,11 @@
 """Check every stored run for consistency and plausibility.
 
 Read-only. For each run it reports OK, WARN (stored correctly, but something about the run is unusual and worth a
-look, e.g. a forced calibration) or ERROR (the stored data is inconsistent or incomplete). Exit code 1 if any run has
-an ERROR.
+look, e.g. a forced calibration, or a run stopped early) or ERROR (the stored data is inconsistent). Exit code 1 if
+any run has an ERROR. Checks game runs and calibration records (game micCalibration).
+
+A run with status 'partial' was stopped early: it holds the data up to its last checkpoint (taken every 20 s and when
+the page was left), so it has no run_end event and is shorter than the configured duration — reported as a warning.
 """
 import argparse
 import logging
@@ -16,7 +19,7 @@ SETTINGS (defaults; the command line arguments override them)
 """
 # Plausible sampling rates of the time series (Hz). Breath: one row per mic sample (~94 Hz at 48 kHz, ~115 Hz at
 # 44.1 kHz). Tap: one row per animation frame (60 Hz on most tablets, 120 Hz on some).
-RATE_RANGE_HZ = {"breath": (80, 130), "tap": (45, 125)}
+RATE_RANGE_HZ = {"breath": (80, 130), "tap": (45, 125), "sun": (45, 125)}   # sun: calibration, per frame
 MAX_GAP_MS = 500              # a longer pause between two time-series rows is reported (tab hidden, mic dropout…)
 DURATION_TOLERANCE_S = 1.0    # allowed difference between the run length and the configured game duration
 EVENT_TYPES = {
@@ -24,6 +27,9 @@ EVENT_TYPES = {
     "tap": {"run_start", "run_end", "sheep_picked_up", "sheep_delivered", "push_start", "push_end", "tap"},
 }
 ON_OFF_EVENTS = {"breath": ("exhale_start", "exhale_end"), "tap": ("push_start", "push_end")}
+CALIBRATION_EVENTS = {"calibration_start", "phase_start", "calibration_end"}
+CALIBRATION_PHASES = {"countdown", "in", "out"}
+CALIBRATION_OUTCOMES = {"passed", "warning", "aborted", "in_progress"}
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +48,10 @@ def check_run(row, doc):
     # ── columns vs. document ─────────────────────────────────────────────────
     summary = doc.get("summary") or {}
     time = doc.get("time") or {}
+    status = doc.get("status", "complete")   # documents from before checkpoints have no status: complete
+    if row["status"] != status:
+        errors.append(f"column status={row['status']!r} but document says {status!r}")
+    partial = status == "partial"
     for column, value in [("run_id", doc.get("run_id")), ("session_id", doc.get("session_id")),
                           ("subject_id", doc.get("subject_id")),
                           ("game", doc.get("game")), ("variant", doc.get("variant")),
@@ -60,14 +70,17 @@ def check_run(row, doc):
         warnings.append(f"schema_version {doc.get('schema_version')} (tools written for 1)")
 
     variant = doc.get("variant")
-    if variant not in EVENT_TYPES:
+    if variant not in EVENT_TYPES and variant != "sun":
         errors.append(f"unknown variant {variant!r}")
         return errors, warnings
 
     # ── duration ─────────────────────────────────────────────────────────────
     duration = time.get("duration_s") or 0
     configured = (doc.get("config") or {}).get("GAME_DURATION_SECS")
-    if configured is not None and abs(duration - configured) > DURATION_TOLERANCE_S:
+    if partial:
+        warnings.append(f"stopped early: stored up to its last checkpoint, {duration:.1f} s"
+                        + (f" of {configured} s" if configured else ""))
+    elif configured is not None and abs(duration - configured) > DURATION_TOLERANCE_S:
         warnings.append(f"run lasted {duration:.1f} s, game is configured for {configured} s")
 
     # ── time series ──────────────────────────────────────────────────────────
@@ -101,9 +114,13 @@ def check_run(row, doc):
             values = [v for v in columns.get(name, []) if v is not None]
             if values and (min(values) < 0 or max(values) > 1):
                 errors.append(f"{name} outside [0, 1] (min {min(values)}, max {max(values)})")
-        for name in ("is_exhale", "prompt_exhale", "is_pushing"):
+        for name in ("is_exhale", "prompt_exhale", "is_pushing", "used"):
             if name in columns and set(columns[name]) - {0, 1}:
                 errors.append(f"{name} has values other than 0/1")
+
+    if variant == "sun":
+        check_calibration(doc, columns, partial, errors, warnings)
+        return errors, warnings
 
     # ── events ───────────────────────────────────────────────────────────────
     events = doc.get("events") or []
@@ -113,8 +130,10 @@ def check_run(row, doc):
     else:
         if types[0] != "run_start":
             errors.append(f"first event is {types[0]!r}, expected run_start")
-        if types[-1] != "run_end":
+        if types[-1] != "run_end" and not partial:
             errors.append(f"last event is {types[-1]!r}, expected run_end (run incomplete?)")
+        if "run_end" in types and partial:
+            errors.append("status partial, but the run has a run_end event")
         unknown = set(types) - EVENT_TYPES[variant]
         if unknown:
             errors.append(f"unknown event types {sorted(unknown)}")
@@ -159,6 +178,33 @@ def check_run(row, doc):
     return errors, warnings
 
 
+def check_calibration(doc, columns, partial, errors, warnings):
+    """Checks for a calibration record (game micCalibration)."""
+    summary = doc.get("summary") or {}
+    outcome = summary.get("outcome")
+    if outcome not in CALIBRATION_OUTCOMES:
+        errors.append(f"summary.outcome {outcome!r}, expected one of {sorted(CALIBRATION_OUTCOMES)}")
+    elif outcome in ("aborted", "in_progress"):
+        warnings.append(f"calibration {outcome}: the child left before it ended")
+    elif outcome == "warning":
+        decision = summary.get("decision")
+        warnings.append(f"calibration warning {summary.get('warnings')}; "
+                        + (f"then: {decision}" if decision else "no decision (page left on the warning screen)"))
+    if partial != (outcome in ("aborted", "in_progress") or (outcome == "warning" and not summary.get("decision"))):
+        errors.append(f"status {'partial' if partial else 'complete'} doesn't fit outcome {outcome!r}")
+    if set(columns.get("phase", [])) - CALIBRATION_PHASES:
+        errors.append(f"unknown phases {sorted(set(columns['phase']) - CALIBRATION_PHASES)}")
+    types = [e.get("type") for e in doc.get("events") or []]
+    if not types or types[0] != "calibration_start":
+        errors.append("first event is not calibration_start")
+    if set(types) - CALIBRATION_EVENTS:
+        errors.append(f"unknown event types {sorted(set(types) - CALIBRATION_EVENTS)}")
+    if not partial and outcome in ("passed", "warning") and "calibration_end" not in types:
+        errors.append("finished calibration without a calibration_end event")
+    if not doc.get("audio"):
+        warnings.append("audio (microphone) info missing")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Check the stored game runs for consistency and plausibility.")
     add_filter_args(parser)
@@ -167,12 +213,12 @@ def main():
     setup_logging(args.verbose)
 
     conn = connect(args.db_local)
-    ids = select_ids(conn, args.run_id, args.since, args.game, args.last, args.subject)
+    ids = select_ids(conn, args.run_id, args.since, args.game, args.last, args.subject, args.status)
     print(f"\nChecking {len(ids)} run(s)\n")
     counts = {"OK": 0, "WARN": 0, "ERROR": 0}
     for row_id in ids:
-        [row] = query(conn, """SELECT id, run_id, session_id, subject_id, run_index, game, variant, started_at, ended_at,
-                                      duration_s, sheep_delivered FROM game_runs WHERE id = %s""", (row_id,))
+        [row] = query(conn, """SELECT id, run_id, session_id, subject_id, run_index, game, variant, status, started_at,
+                                      ended_at, duration_s, sheep_delivered FROM game_runs WHERE id = %s""", (row_id,))
         try:
             doc = load_doc(conn, row_id)
         except ValueError:
@@ -182,7 +228,7 @@ def main():
         counts[status] += 1
         if status == "OK" and args.quiet:
             continue
-        print(f"{status:5}  id {row['id']:<5} {row['variant'] or '?':6} {local_time(row['started_at'])}  "
+        print(f"{status:5}  id {row['id']:<5} {row['variant'] or '?':6} {row['status']:8} {local_time(row['started_at'])}  "
               f"subject {row['subject_id'] or '-':10} {row['run_id']}")
         for msg in errors:
             print(f"         ERROR  {msg}")

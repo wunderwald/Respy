@@ -3,7 +3,7 @@
 // game; every other tap is forwarded to the game as a registerTap() call.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { enterFullscreen } from './fullscreen.js';
-import { exportRun } from '../recording/runExport.js';
+import { createRunTracker } from '../recording/runTracker.js';
 import { startAutoFlush } from '../recording/dataApi.js';
 import { RotatePrompt, SubjectBadge, MenuLink } from './GameOverlays.jsx';
 import './gamePage.css';
@@ -18,12 +18,13 @@ export function TapGamePage({ GameClass }) {
   useEffect(() => { startAutoFlush(); }, []);
 
   useEffect(() => {
+    // Upload the run: checkpoints while it runs, the finished run at the end.
+    const tracker = createRunTracker(() => game);
     const game = new GameClass({
       sceneContainer: containerRef.current,
       onStateChange: (s) => {
         setState(s);
-        // Upload as soon as a run finishes (games with getRunData).
-        if (s === 'game_over' && game.getRunData) exportRun(game.getRunData());
+        tracker.onStateChange(s);
       },
     });
     gameRef.current = game;

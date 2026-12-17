@@ -37,11 +37,14 @@ The launcher requests microphone permission on load; mic games stay locked until
 
 ## Run data → MySQL
 
-Each finished River Crossing run (breath and tap) is sent as one JSON document to a data endpoint that stores it in MySQL.
+Each River Crossing run (breath and tap) is sent as one JSON document to a data endpoint that stores it in MySQL, one row per run.
+
+- **Runs stopped early are stored too:** while a run is going, it's uploaded as a checkpoint every 20 s (`CHECKPOINT_INTERVAL_S` in [`runExport.js`](src/shared/recording/runExport.js)) and whenever the page is hidden or left (app switch, back to the menu, tab closed), with `status: 'partial'`; at the end the finished run replaces it with `status: 'complete'`. A run that's left early stays `partial`, with the data up to its last checkpoint.
+- **Calibration:** every calibration attempt is stored as its own record (`game: 'micCalibration'`): the raw mic level of every frame with the phase shown, and the outcome (passed / warning, and then retry or "Trotzdem weiter" / abandoned). Breath runs link to it (`calibration.calibration_run_id`).
 
 - **Endpoint:** a PHP script, [`public/api/runs.php`](public/api/runs.php), which the build copies to `dist/api/runs.php`. The games reach it at `api/runs.php` relative to the site root (from both game sub-URLs). To use a different address, set `VITE_DATA_API_URL` in `.env`, then restart `npm run dev` or rebuild. `npm run dev` has no PHP, so runs played on the dev server stay queued and never reach the real database.
 - **Deploying:** see [`server/README.md`](server/README.md#deploying-to-the-webspace).
-- **Never lost:** runs are queued on the device in IndexedDB and only removed once the server confirms them. The queue is retried on page load, when the device comes back online, every 60 s, and after each run. The launcher shows how many runs are still waiting, with an upload button.
+- **Never lost:** runs are queued on the device in IndexedDB and only removed once the server confirms them (a newer version of a run replaces its queued older one). The queue is retried on page load, when the device comes back online, every 60 s, and after each run. The launcher shows how many runs are still waiting, with an upload button.
 - **Endpoint contract and table schema:** [`server/README.md`](server/README.md) and [`server/schema.sql`](server/schema.sql).
 
 ## Build

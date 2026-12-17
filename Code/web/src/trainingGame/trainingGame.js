@@ -113,11 +113,12 @@ export class TrainingGame {
   }
 
   /**
-   * The finished run's data for export (see shared/recording/runExport.js),
-   * or null if no run has finished yet.
+   * The run's data for export (see shared/recording/runExport.js): the
+   * finished run, or — with `now`, while playing — a checkpoint of the run
+   * so far. null if there's nothing to export.
    */
-  getRunData() {
-    const base = this.#rec.data();
+  getRunData(now = null) {
+    const base = this.#rec.data(now);
     if (!base) return null;
     const exhales = this.#rec.intervals('exhale_start', 'exhale_end');
     const crossings = this.#rec.intervals('sheep_picked_up', 'sheep_delivered');

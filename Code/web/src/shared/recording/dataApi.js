@@ -1,4 +1,4 @@
-// dataApi — sends finished run documents to the data server, which stores
+// dataApi — sends run documents to the data server, which stores
 // them in MySQL (the browser can't talk to MySQL itself). Contract and table
 // schema: server/README.md, server/schema.sql.
 //
@@ -8,7 +8,7 @@
 // server is down — the queue is retried on page load, when the device comes
 // back online, every minute, and after each run.
 
-import { putPending, removePending, listPending, countPending } from './pendingStore.js';
+import { putPending, removePendingIf, updatePendingIf, listPending, countPending } from './pendingStore.js';
 
 /**
  * Configured in .env (VITE_DATA_API_URL) — see the comment there. Default:
@@ -71,7 +71,7 @@ async function notify() {
 
 /**
  * POST one document. Done only when the endpoint confirms it in its JSON
- * reply ({"status": "stored" | "duplicate"}), or answers 409 "already
+ * reply ({"status": "stored" | "updated" | "duplicate"}), or answers 409 "already
  * stored". A bare 2xx isn't enough: a webspace that doesn't run PHP would
  * answer 200 with the script's source, and a run must never be dropped
  * from the queue on that.
@@ -90,7 +90,9 @@ async function post(doc) {
     if (res.status === 409) return { ok: true };
     if (res.ok) {
       const reply = await res.json().catch(() => null);
-      if (reply?.status === 'stored' || reply?.status === 'duplicate') return { ok: true };
+      // stored: new row; updated: a longer/complete version replaced a
+      // checkpoint; duplicate: the server already has this or a newer version
+      if (['stored', 'updated', 'duplicate'].includes(reply?.status)) return { ok: true };
       return { ok: false, retryable: true, error: 'unexpected server reply (is PHP running?)' };
     }
     // 4xx other than timeout/rate-limit: this document is the problem —
@@ -105,12 +107,25 @@ async function post(doc) {
 }
 
 let flushing = null;
+let queuedWhileFlushing = false;
 
-/** Try to upload everything queued on this device. Single-flight. */
+/**
+ * Try to upload everything queued on this device. Single-flight; if
+ * something new is queued meanwhile, one more pass follows right after.
+ */
 export function flushPending() {
-  if (!flushing) {
-    flushing = doFlush().finally(() => { flushing = null; notify(); });
+  if (flushing) {
+    queuedWhileFlushing = true;
+    return flushing;
   }
+  flushing = doFlush().finally(() => {
+    flushing = null;
+    notify();
+    if (queuedWhileFlushing) {
+      queuedWhileFlushing = false;
+      flushPending();
+    }
+  });
   return flushing;
 }
 
@@ -121,19 +136,23 @@ async function doFlush() {
   lastError = null;
   for (const entry of entries) {
     const result = await post(entry.doc);
+    // (a newer version of the run may have been queued during the upload:
+    // it stays queued and goes up next time)
     if (result.ok) {
-      await removePending(entry.run_id);
+      await removePendingIf(entry.run_id, entry.version);
       continue;
     }
     lastError = result.error;
-    await putPending({ ...entry, attempts: entry.attempts + 1, last_error: result.error });
+    await updatePendingIf({ ...entry, attempts: entry.attempts + 1, last_error: result.error });
     if (result.retryable) break; // server/network down — stop, retry later
   }
 }
 
 /**
- * Queue a finished run document and try to upload it right away.
- * @param {object} doc  must carry a unique `run_id`
+ * Queue a run document and try to upload it right away. A newer version of
+ * the same run (a later checkpoint, the finished run) replaces the queued
+ * one, as the queue is keyed by run_id.
+ * @param {object} doc  must carry a `run_id`
  */
 export async function submitRun(doc) {
   // Ask the browser not to evict our storage under pressure (best effort).
@@ -141,6 +160,7 @@ export async function submitRun(doc) {
   try {
     await putPending({
       run_id: doc.run_id,
+      version: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
       queued_at: new Date().toISOString(),
       attempts: 0,
       last_error: null,

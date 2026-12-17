@@ -74,13 +74,25 @@ export class RunRecorder {
     return out;
   }
 
-  /** null until a run has started and finished. */
-  data() {
-    if (this.#t0 == null || this.#endedAt == null) return null;
+  /**
+   * The run's data: when it has finished, all of it. While it's still
+   * running, pass `now` for a snapshot up to that moment (a checkpoint):
+   * ended_at = now, and copies of the events and series, so later samples
+   * can't change the snapshot. null if no run has started (or, without
+   * `now`, none has finished).
+   */
+  data(now = null) {
+    if (this.#t0 == null) return null;
+    const snapshot = this.#endedAt == null;
+    if (snapshot && now == null) return null;
+    const end = snapshot ? now : this.#endedAt;
     const startEpoch = performance.timeOrigin + this.#t0;
-    const endEpoch = performance.timeOrigin + this.#endedAt;
-    const n = this.#series.t_ms.length;
-    const durationS = (this.#endedAt - this.#t0) / 1000;
+    const endEpoch = performance.timeOrigin + end;
+    const series = snapshot
+      ? Object.fromEntries(Object.entries(this.#series).map(([k, v]) => [k, v.slice()]))
+      : this.#series;
+    const n = series.t_ms.length;
+    const durationS = (end - this.#t0) / 1000;
     return {
       time: {
         started_at: new Date(startEpoch).toISOString(),
@@ -90,11 +102,11 @@ export class RunRecorder {
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
         utc_offset_min: -new Date(startEpoch).getTimezoneOffset(),
       },
-      events: this.#events,
+      events: snapshot ? this.#events.map((e) => ({ ...e })) : this.#events,
       timeseries: {
         n_samples: n,
         effective_rate_hz: durationS > 0 ? round(n / durationS, 2) : null,
-        ...this.#series,
+        ...series,
       },
     };
   }

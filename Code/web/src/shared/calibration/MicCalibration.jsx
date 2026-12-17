@@ -8,9 +8,16 @@
 // quiet-while-not. Nasal inhales are near-silent at the mic, so the inhale
 // phases give the quiet level and the mouth exhales the blow level — then we
 // warn (in either direction) if there isn't a clear enough gap between them.
+//
+// Every attempt is also stored as its own record (game 'micCalibration'):
+// the raw mic level of every animation frame with the phase shown, see
+// attemptRunData(). Saved when the attempt ends (with the child's choice
+// after a warning), and as 'partial' if it's abandoned or the page is hidden.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { CALIBRATION_CONFIG as C } from './calibrationConfig.js';
 import { drawSun } from '../riverCrossing/sun.js';
+import { RunRecorder } from '../recording/RunRecorder.js';
+import { createRunExport } from '../recording/runExport.js';
 import './calibration.css';
 
 const SEGMENTS = [
@@ -84,10 +91,11 @@ function stats(arr) {
 
 // Everything about this calibration, for the run data export. Samples are
 // the raw mic envelope, taken once per animation frame after SETTLE_MS of
-// each phase.
-function calibrationDetails(samples, { attempts, warnings, continuedAnyway }) {
+// each phase. calibration_run_id: the full record of this attempt.
+function calibrationDetails(samples, { attempts, warnings, continuedAnyway, calibrationRunId }) {
   const range = rangeFrom(samples);
   return {
+    calibration_run_id: calibrationRunId ?? null,
     completed_at: new Date().toISOString(),
     attempts,
     warnings,
@@ -150,22 +158,59 @@ export function MicCalibration({ mic, onDone }) {
   const samplesRef = useRef({ blow: [], quiet: [] });
   const levelRef = useRef(0);
   const rafRef = useRef(null);
+  const recRef = useRef(null);  // this attempt's recording (RunRecorder)
+  const expRef = useRef(null);  // its upload (createRunExport)
+
+  /**
+   * This attempt as a record for the database: per frame t_ms, raw mic level,
+   * phase shown (countdown / in / out), breath cycle, and used = 1 if the
+   * frame counted towards the range (after SETTLE_MS of a breath phase).
+   * `now`: a snapshot of an attempt still running. `result`: outcome etc.
+   */
+  const attemptRunData = useCallback((now, result) => {
+    const base = recRef.current?.data(now);
+    if (!base) return null;
+    const range = rangeFrom(samplesRef.current);
+    return {
+      game: 'micCalibration',
+      variant: 'sun',
+      ...base,
+      config: C,
+      detection: {
+        method: 'raw mic envelope sampled once per animation frame; frames after SETTLE_MS of each breath phase count (used = 1)',
+        range_rule: 'min = max(inhale samples), max = mean(exhale samples)',
+      },
+      summary: {
+        attempt: attempt + 1,
+        range: { min: sig(range.min), max: sig(range.max) },
+        inhale: stats(samplesRef.current.quiet),
+        exhale: stats(samplesRef.current.blow),
+        // outcome: passed | warning | aborted | in_progress;
+        // decision (after a warning): retry | continued_anyway
+        ...result,
+      },
+    };
+  }, [attempt]);
 
   const finish = useCallback(() => {
     const { blow, quiet } = samplesRef.current;
     const reasons = checkSeparation(blow, quiet);
     if (reasons.length) {
+      // stored now, completed once the child chooses (retry / continue anyway)
+      expRef.current?.checkpoint(attemptRunData(null, { outcome: 'warning', warnings: reasons, decision: null }));
       setWarning(reasons);
       return;
     }
+    expRef.current?.finish(attemptRunData(null, { outcome: 'passed', warnings: [], decision: null }));
     onDone(rangeFrom(samplesRef.current), calibrationDetails(samplesRef.current, {
-      attempts: attempt + 1, warnings: [], continuedAnyway: false,
+      attempts: attempt + 1, warnings: [], continuedAnyway: false, calibrationRunId: expRef.current?.runId,
     }));
-  }, [onDone, attempt]);
+  }, [onDone, attempt, attemptRunData]);
 
   useEffect(() => {
     let cancelled = false;
     let lastIndex = -1;
+    recRef.current = null;
 
     const tick = () => {
       const now = performance.now();
@@ -177,6 +222,8 @@ export function MicCalibration({ mic, onDone }) {
         acc += SEGMENTS[i].dur;
       }
       if (index < 0) {
+        recRef.current.event(now, 'calibration_end');
+        recRef.current.finish(now);
         finish();
         return;
       }
@@ -185,10 +232,15 @@ export function MicCalibration({ mic, onDone }) {
       const segElapsed = elapsed - acc;
       const raw = mic.getRaw();
 
-      if (segElapsed >= C.SETTLE_MS) {
+      const used = segElapsed >= C.SETTLE_MS && (seg.type === 'in' || seg.type === 'out');
+      if (used) {
         if (seg.type === 'in')  samplesRef.current.quiet.push(raw);
         if (seg.type === 'out') samplesRef.current.blow.push(raw);
       }
+      if (index !== lastIndex) {
+        recRef.current.event(now, 'phase_start', { phase: seg.type, cycle: seg.cycle ?? null, n: seg.n ?? null });
+      }
+      recRef.current.sample(now, { raw: sig(raw), phase: seg.type, cycle: seg.cycle ?? null, used: used ? 1 : 0 });
 
       const target = Math.max(0, Math.min(1, raw / LEVEL_FULL_SCALE));
       levelRef.current += (target - levelRef.current) * 0.25;
@@ -207,19 +259,48 @@ export function MicCalibration({ mic, onDone }) {
         samplesRef.current = { blow: [], quiet: [] };
         levelRef.current = 0;
         startRef.current = performance.now();
+        recRef.current = new RunRecorder(['raw', 'phase', 'cycle', 'used']);
+        recRef.current.start(startRef.current);
+        recRef.current.event(startRef.current, 'calibration_start', { attempt: attempt + 1 });
+        expRef.current = createRunExport({ audio: mic.getInfo() });
         rafRef.current = requestAnimationFrame(tick);
       } catch (e) {
         if (!cancelled) setMicError(e?.message ?? 'Mikrofonzugriff fehlgeschlagen');
       }
     })();
 
-    return () => { cancelled = true; cancelAnimationFrame(rafRef.current); };
-  }, [attempt, mic, finish]);
+    // Page hidden or left mid-attempt: store what there is so far.
+    const saveSoFar = () => {
+      if (recRef.current?.running) {
+        expRef.current?.checkpoint(attemptRunData(performance.now(), { outcome: 'in_progress' }));
+      }
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') saveSoFar(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', saveSoFar);
 
-  const retry = () => { setWarning(null); setSegIndex(null); setAttempt((a) => a + 1); };
-  const continueAnyway = () => onDone(rangeFrom(samplesRef.current), calibrationDetails(
-    samplesRef.current, { attempts: attempt + 1, warnings: warning, continuedAnyway: true },
-  ));
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafRef.current);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', saveSoFar);
+      // abandoned before the end: store it as such
+      if (recRef.current?.running) {
+        expRef.current?.checkpoint(attemptRunData(performance.now(), { outcome: 'aborted' }));
+      }
+    };
+  }, [attempt, mic, finish, attemptRunData]);
+
+  const retry = () => {
+    expRef.current?.finish(attemptRunData(null, { outcome: 'warning', warnings: warning, decision: 'retry' }));
+    setWarning(null); setSegIndex(null); setAttempt((a) => a + 1);
+  };
+  const continueAnyway = () => {
+    expRef.current?.finish(attemptRunData(null, { outcome: 'warning', warnings: warning, decision: 'continued_anyway' }));
+    onDone(rangeFrom(samplesRef.current), calibrationDetails(samplesRef.current, {
+      attempts: attempt + 1, warnings: warning, continuedAnyway: true, calibrationRunId: expRef.current?.runId,
+    }));
+  };
 
   if (micError) {
     return (

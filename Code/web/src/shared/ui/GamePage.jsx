@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMicBreathSignal } from '../mic/useMicBreathSignal.js';
 import { MicCalibration } from '../calibration/MicCalibration.jsx';
 import { enterFullscreen } from './fullscreen.js';
-import { exportRun } from '../recording/runExport.js';
+import { createRunTracker } from '../recording/runTracker.js';
 import { startAutoFlush } from '../recording/dataApi.js';
 import { RotatePrompt, SubjectBadge, MenuLink } from './GameOverlays.jsx';
 import './gamePage.css';
@@ -28,18 +28,16 @@ export function GamePage({ GameClass }) {
   useEffect(() => { startAutoFlush(); }, []);
 
   useEffect(() => {
+    // Upload the run: checkpoints while it runs, the finished run at the end.
+    const tracker = createRunTracker(() => game, () => ({
+      audio: micInfoRef.current,
+      calibration: calibrationRef.current,
+    }));
     const game = new GameClass({
       sceneContainer: containerRef.current,
       onStateChange: (s) => {
         setState(s);
-        // Games that record their runs (River Crossing) get a JSON download
-        // as soon as a run finishes; others (no getRunData) are skipped.
-        if (s === 'game_over' && game.getRunData) {
-          exportRun(game.getRunData(), {
-            audio: micInfoRef.current,
-            calibration: calibrationRef.current,
-          });
-        }
+        tracker.onStateChange(s);
       },
     });
     gameRef.current = game;

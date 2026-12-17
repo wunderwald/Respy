@@ -1,6 +1,13 @@
 <?php
-// Respy data endpoint: receives one finished game run (JSON, POST) and stores
-// it as one row in the game_runs table. Contract: server/README.md.
+// Respy data endpoint: receives one game run or calibration attempt (JSON,
+// POST) and stores it as one row in the game_runs table. Contract:
+// server/README.md.
+//
+// A run is sent several times while it grows: checkpoints with status
+// 'partial', then the finished run with status 'complete', all with the same
+// run_id. The row is created by the first one and replaced by each later,
+// longer version; a complete row is never replaced, and an older checkpoint
+// that arrives late never overwrites a newer one.
 //
 // Needs config.php next to this file (template: server/config.example.php).
 // That file holds the database password: it is never committed, never part of
@@ -9,7 +16,8 @@
 declare(strict_types=1);
 
 // game => the only variant it may report
-const GAMES = ['trainingGame' => 'breath', 'trainingGameControl' => 'tap'];
+const GAMES = ['trainingGame' => 'breath', 'trainingGameControl' => 'tap', 'micCalibration' => 'sun'];
+const STATUSES = ['partial', 'complete'];
 // run_id / session_id: UUIDs from the browser (CHAR(36) columns)
 const ID_PATTERN = '/^[A-Za-z0-9-]{8,36}$/';
 const ISO_UTC_PATTERN = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/';
@@ -100,6 +108,7 @@ $startedAt = utcTimestamp($doc['time']['started_at'] ?? null);
 $endedAt = utcTimestamp($doc['time']['ended_at'] ?? null);
 $duration = $doc['time']['duration_s'] ?? null;
 $sheep = $doc['summary']['sheep_delivered'] ?? null;
+$status = $doc['status'] ?? 'complete'; // documents from before checkpoints were introduced are complete
 
 if (!is_string($runId) || !preg_match(ID_PATTERN, $runId)) $errors[] = 'run_id';
 if (!is_string($sessionId) || !preg_match(ID_PATTERN, $sessionId)) $errors[] = 'session_id';
@@ -114,6 +123,7 @@ if ($startedAt === null) $errors[] = 'time.started_at';
 if ($endedAt === null) $errors[] = 'time.ended_at';
 if (!(is_int($duration) || is_float($duration)) || $duration < 0 || $duration > 1e6) $errors[] = 'time.duration_s';
 if ($sheep !== null && (!is_int($sheep) || $sheep < 0)) $errors[] = 'summary.sheep_delivered';
+if (!in_array($status, STATUSES, true)) $errors[] = 'status';
 
 if ($errors) {
     respond(400, ['status' => 'error', 'error' => 'invalid fields', 'fields' => $errors]);
@@ -142,25 +152,57 @@ try {
     respond(503, ['status' => 'error', 'error' => 'database unavailable']);
 }
 
+$values = [$sessionId, $subjectId, $runIndex, $schemaVersion, $game, $variant, $status,
+           $startedAt, $endedAt, $duration, $sheep,
+           $raw]; // the document exactly as received
+
 try {
-    $stmt = $pdo->prepare(
-        'INSERT INTO game_runs
-           (run_id, session_id, subject_id, run_index, schema_version, game, variant,
-            started_at, ended_at, duration_s, sheep_delivered, client_ip, data)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)'
-    );
-    $stmt->execute([
-        $runId, $sessionId, $subjectId, $runIndex, $schemaVersion, $game, $variant,
-        $startedAt, $endedAt, $duration, $sheep,
-        $raw, // the document exactly as received
-    ]);
-    respond(201, ['status' => 'stored', 'id' => (int)$pdo->lastInsertId()]);
-} catch (PDOException $e) {
-    // 1062 = duplicate key on run_id: an earlier upload of this run got
-    // through (e.g. the response was lost) — already stored, so success.
-    if (($e->errorInfo[1] ?? null) === 1062) {
-        respond(200, ['status' => 'duplicate']);
+    $pdo->beginTransaction();
+    $find = $pdo->prepare('SELECT id, status, duration_s FROM game_runs WHERE run_id = ? FOR UPDATE');
+    $find->execute([$runId]);
+    $row = $find->fetch(PDO::FETCH_ASSOC);
+
+    if ($row === false) {
+        $stmt = $pdo->prepare(
+            'INSERT INTO game_runs
+               (session_id, subject_id, run_index, schema_version, game, variant, status,
+                started_at, ended_at, duration_s, sheep_delivered, data, run_id, client_ip)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)'
+        );
+        $stmt->execute([...$values, $runId]);
+        $id = (int)$pdo->lastInsertId();
+        $pdo->commit();
+        respond(201, ['status' => 'stored', 'id' => $id]);
     }
-    error_log('[respy] insert failed: ' . $e->getMessage());
+
+    // Already stored: replace only a checkpoint, and only with a newer
+    // version (complete, or at least as long). Anything else is a retried or
+    // late upload of something the row already covers.
+    $newer = $row['status'] === 'partial'
+        && ($status === 'complete' || (float)$duration >= (float)$row['duration_s']);
+    if (!$newer) {
+        $pdo->commit();
+        respond(200, ['status' => 'duplicate', 'id' => (int)$row['id']]);
+    }
+    $stmt = $pdo->prepare(
+        'UPDATE game_runs
+            SET session_id = ?, subject_id = ?, run_index = ?, schema_version = ?, game = ?, variant = ?,
+                status = ?, started_at = ?, ended_at = ?, duration_s = ?, sheep_delivered = ?, data = ?,
+                updated_at = CURRENT_TIMESTAMP(3)
+          WHERE id = ?'
+    );
+    $stmt->execute([...$values, $row['id']]);
+    $pdo->commit();
+    respond(200, ['status' => 'updated', 'id' => (int)$row['id']]);
+} catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    // 1062 = duplicate key on run_id: another upload of this run got in at
+    // the same moment — the client retries later, then it's a normal update.
+    if (($e->errorInfo[1] ?? null) === 1062) {
+        respond(503, ['status' => 'error', 'error' => 'concurrent upload, retry']);
+    }
+    error_log('[respy] store failed: ' . $e->getMessage());
     respond(500, ['status' => 'error', 'error' => 'could not store run']);
 }

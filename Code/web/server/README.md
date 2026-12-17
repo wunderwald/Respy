@@ -2,8 +2,10 @@
 
 The games can't write to MySQL directly: browsers have no MySQL driver, and
 database credentials in the frontend would be readable by anyone. Instead,
-each finished run is POSTed as JSON to a small PHP endpoint, which writes it
-to MySQL.
+each run is POSTed as JSON to a small PHP endpoint, which writes it to MySQL.
+A run is sent several times while it grows (checkpoints every 20 s and when
+the page is left, then the finished run), so runs stopped early are stored
+too; each calibration attempt is stored as its own record.
 
 | File | What |
 |---|---|
@@ -96,8 +98,8 @@ Run these in a terminal on your computer:
 POST <VITE_DATA_API_URL>
 Content-Type: application/json
 
-{ "schema_version": 1, "run_id": "uuid", "subject_id": "P01", "session_id": "uuid", "run_index": 1,
-  "game": "trainingGame", "variant": "breath",
+{ "schema_version": 1, "run_id": "uuid", "status": "complete", "subject_id": "P01", "session_id": "uuid",
+  "run_index": 1, "game": "trainingGame", "variant": "breath",
   "time": { "started_at": "2026-11-19T10:03:27.120Z", "ended_at": "…", "duration_s": 180.004, … },
   "summary": { "sheep_delivered": 12, … },
   "device": {…}, "audio": {…}, "calibration": {…}, "config": {…}, "detection": {…},
@@ -108,6 +110,18 @@ Content-Type: application/json
 `audio` and `calibration` are only present for the breath variant. The body
 is about 0.5 MB for a tap run and up to about 1.3 MB for a 5-minute breath run,
 so the endpoint's request size limit must allow at least 5 MB to be safe.
+
+`status` is `partial` for a checkpoint (the run so far: sent every 20 s and
+when the page is hidden or left) and `complete` for the finished run. All
+uploads of a run share its `run_id`; a run that stays `partial` was stopped
+early and is stored up to its last checkpoint (no `run_end` event). Documents
+without `status` (from before checkpoints) count as `complete`.
+
+| `game` | `variant` | What |
+|---|---|---|
+| `trainingGame` | `breath` | River Crossing, breath version |
+| `trainingGameControl` | `tap` | River Crossing, tap version |
+| `micCalibration` | `sun` | One mic-calibration attempt: per animation frame `t_ms`, `raw` (mic level), `phase` (countdown / in / out), `cycle`, `used` (1 = counted towards the range). `summary.outcome`: passed / warning / aborted / in_progress; after a warning `summary.decision`: retry / continued_anyway. Breath runs link to it with `calibration.calibration_run_id`. |
 
 ## What the endpoint must do
 
@@ -120,20 +134,26 @@ so the endpoint's request size limit must allow at least 5 MB to be safe.
    - `SET sql_mode = 'STRICT_ALL_TABLES'`: the university server (MariaDB
      11.4) is not in strict mode by default, so values that don't fit would
      be silently cut off instead of rejected.
-3. Insert one row into `game_runs` with a plain `INSERT`, copying the key
-   fields into their columns and storing the whole body in `data`. Convert
-   `time.started_at`/`ended_at` from `2026-12-16T15:46:02.891Z` to
-   `2026-12-16 15:46:02.891`.
-4. Respond with **201** if the row was stored. If the insert fails with a
-   duplicate-key error (MySQL error 1062, same `run_id`), the run was already
-   stored by an earlier attempt: respond with **200**. This way the database
-   account the endpoint uses only needs the `INSERT` privilege.
+3. In one transaction, look up the row of this `run_id` (`SELECT … FOR
+   UPDATE`), then:
+   - no row yet: `INSERT` it, copying the key fields into their columns and
+     storing the whole body in `data`. Respond **201** `{"status": "stored"}`.
+   - a `partial` row, and the new version is `complete` or at least as long
+     (`time.duration_s`): `UPDATE` all columns and `data`, set `updated_at`.
+     Respond **200** `{"status": "updated"}`.
+   - otherwise (the row is `complete`, or the new version is an older
+     checkpoint that arrived late, or a retry): change nothing. Respond
+     **200** `{"status": "duplicate"}`.
+
+   Convert `time.started_at`/`ended_at` from `2026-12-16T15:46:02.891Z` to
+   `2026-12-16 15:46:02.891`. The database account needs `SELECT`, `INSERT`
+   and `UPDATE`.
 
 How the frontend treats responses:
 
 | Response | Frontend behaviour |
 |---|---|
-| 2xx, 409 | Stored. The run is removed from the device's queue. |
+| 2xx with `stored` / `updated` / `duplicate`, 409 | Stored. The run is removed from the device's queue (unless a newer version of it was queued meanwhile, which then goes up next). |
 | 5xx, 408, 429, network error, timeout (30 s) | The run stays queued. The device stops for now and retries later (on page load, when the device comes back online, every 60 s, after the next run). |
 | Other 4xx | The run stays queued. The device moves on to the next queued run. |
 
