@@ -22,6 +22,6 @@ export function SubjectBadge({ visible }) {
   if (!visible) return null;
   const id = getSubjectId();
   return id
-    ? <div className="subject-badge">ID: {id}</div>
-    : <div className="subject-badge subject-badge-missing">Keine Probanden-ID (URL: ?{SUBJECT_PARAM}=…)</div>;
+    ? <div className="subject-badge">Subject ID: {id}</div>
+    : <div className="subject-badge subject-badge-missing">Keine Subject ID (?{SUBJECT_PARAM}=…)</div>;
 }

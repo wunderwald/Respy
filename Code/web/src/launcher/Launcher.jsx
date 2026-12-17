@@ -139,10 +139,8 @@ function UploadStatus() {
 function SubjectStatus() {
   const id = getSubjectId();
   return id
-    ? <p className="subject-status">Proband*in: <strong>{id}</strong></p>
-    : <p className="subject-status subject-status-missing">
-        Keine Probanden-ID – Seite mit <code>?{SUBJECT_PARAM}=…</code> öffnen
-      </p>;
+    ? <p className="subject-status">Subject ID: {id}</p>
+    : <p className="subject-status subject-status-missing">Keine Subject ID (?{SUBJECT_PARAM}=…)</p>;
 }
 
 export function Launcher() {
@@ -153,7 +151,6 @@ export function Launcher() {
     <div className="launcher-page">
       <div className="launcher-box">
         <h1>Respy-Spiele</h1>
-        <SubjectStatus />
         <MicStatus mic={mic} errorMsg={errorMsg} onRequest={request} />
         <main>
           {GAMES.map((g) => (g.needsMic && !micReady ? (
@@ -167,6 +164,8 @@ export function Launcher() {
         </main>
         <UploadStatus />
       </div>
+      {/* small, at the bottom edge of the page */}
+      <SubjectStatus />
     </div>
   );
 }
