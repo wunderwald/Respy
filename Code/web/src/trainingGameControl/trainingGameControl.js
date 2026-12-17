@@ -1,6 +1,7 @@
 import { CONFIG, STATE }         from './trainingGameControl_config.js';
 import { RiverCrossingRenderer, dayCycleInfo } from '../shared/riverCrossing/RiverCrossingRenderer.js';
 import { RunRecorder, round, mean, sum } from '../shared/recording/RunRecorder.js';
+import { boatSpeeds, stepBoat, boatInfo } from '../shared/riverCrossing/boatPhysics.js';
 
 // ── TrainingGameControl — River Crossing (Tap) ──────────────────────────────
 // The tap-controlled counterpart to trainingGame (River Crossing): identical
@@ -34,6 +35,7 @@ export class TrainingGameControl {
   // boat
   #boatPos = 0;   // 0 = docked right, 1 = docked left
   #boatVel = 0;   // current eased velocity (pos/sec) — see #tickBoat's momentum
+  #speeds = boatSpeeds(CONFIG.PACE_BPM); // same pacing as the breath game
   #hasSheep = true;
   #sailAnim = 0;  // 0..1, eased toward #pushing for smooth sail motion
 
@@ -92,7 +94,7 @@ export class TrainingGameControl {
       ...base,
       config: {
         ...CONFIG,
-        derived: { breath_guide: this.#guideInfo(), day_cycle: dayCycleInfo() },
+        derived: { boat: boatInfo(CONFIG.PACE_BPM), breath_guide: this.#guideInfo(), day_cycle: dayCycleInfo() },
       },
       detection: {
         method: 'pushing while at least count_threshold taps fall within the last window_ms',
@@ -205,19 +207,13 @@ export class TrainingGameControl {
       this.#endPush(now);
     }
 
-    // Momentum: velocity eases toward its target rather than snapping
-    // instantly, so a brief gap between tap bursts doesn't immediately
-    // reverse the boat — it coasts forward for a moment first. Ramping up
-    // when tapping engages stays snappy (small tau); decaying away when it
-    // stops is deliberately slow (large tau) — same forgiving feel as the
-    // breath version's momentum.
-    const targetVel = this.#pushing ? CONFIG.FORWARD_SPEED_POS_PER_SEC
-                                     : -CONFIG.FORWARD_SPEED_POS_PER_SEC * CONFIG.CURRENT_SPEED_FACTOR;
-    const tau = this.#pushing ? CONFIG.BOAT_ACCEL_TAU_SECS : CONFIG.BOAT_COAST_TAU_SECS;
-    const alpha = 1 - Math.exp(-dt / tau);
-    this.#boatVel += (targetVel - this.#boatVel) * alpha;
-
-    this.#boatPos = Math.max(0, Math.min(1, this.#boatPos + this.#boatVel * dt));
+    // Shared physics (boatPhysics.js), identical to the breath game: eased
+    // velocity, gentle drift mid-crossing, the way back within one half
+    // breath, stops at the banks.
+    const boat = { pos: this.#boatPos, vel: this.#boatVel };
+    stepBoat(boat, { pushing: this.#pushing, hasSheep: this.#hasSheep, dt }, this.#speeds);
+    this.#boatPos = boat.pos;
+    this.#boatVel = boat.vel;
 
     if (this.#boatPos >= 1 && this.#hasSheep) {
       this.#hasSheep = false;
@@ -289,8 +285,8 @@ export class TrainingGameControl {
       hint: this.#state === STATE.PLAYING ? 'Tippe so schnell du kannst!' : null,
       // Sun as breathing guide — off by default here, see SUN_BREATH_GUIDE.
       breathGuide: CONFIG.SUN_BREATH_GUIDE ? {
-        exhaleS: 30 / CONFIG.SUN_GUIDE_BPM,
-        inhaleS: 30 / CONFIG.SUN_GUIDE_BPM,
+        exhaleS: 30 / CONFIG.PACE_BPM,
+        inhaleS: 30 / CONFIG.PACE_BPM,
         t: this.#state === STATE.PLAYING ? (now - this.#playStartTime) / 1000 : null,
       } : null,
       // Day cycle: morning at the run start, sundown at its end (renderer
@@ -303,7 +299,7 @@ export class TrainingGameControl {
 
   /** The breathing guide's timing, for the run data. */
   #guideInfo() {
-    const half = 30 / CONFIG.SUN_GUIDE_BPM;
+    const half = 30 / CONFIG.PACE_BPM;
     return { enabled: CONFIG.SUN_BREATH_GUIDE, starts_with: 'exhale', exhale_s: half, inhale_s: half, cycle_s: 2 * half };
   }
 }

@@ -3,6 +3,7 @@ import { CONFIG, STATE }        from './trainingGame_config.js';
 import { RiverCrossingRenderer, dayCycleInfo } from '../shared/riverCrossing/RiverCrossingRenderer.js';
 import { RunRecorder, round, sig, mean, sum } from '../shared/recording/RunRecorder.js';
 import { breathGuidePhase } from '../shared/riverCrossing/sun.js';
+import { boatSpeeds, stepBoat, boatInfo } from '../shared/riverCrossing/boatPhysics.js';
 
 // ── TrainingGame — River Crossing ───────────────────────────────────────────
 // A ship ferries sheep from the right bank to the left bank against a river
@@ -41,9 +42,7 @@ export class TrainingGame {
   #boatVel = 0;   // current eased velocity (pos/sec) — see #tickBoat's momentum
   #hasSheep = true;
   #sailAnim = 0;  // 0..1, eased toward #blowing for smooth sail motion
-  #forwardSpeed;  // pos/sec while blowing
-  #currentSpeed;  // pos/sec while not blowing, sheep on board (gentle drift)
-  #returnSpeed;   // pos/sec while not blowing, sheep delivered (the way back)
+  #speeds = boatSpeeds(CONFIG.TARGET_BPM); // boat timing from the target rhythm (shared with the tap game)
 
   // background
   #clouds = [];
@@ -62,12 +61,6 @@ export class TrainingGame {
     this.#onStateChange = onStateChange;
     this.#initClouds();
 
-    // Speeds such that, starting at rest, the eased boat covers the whole
-    // river in exactly the crossing/return time (see CONFIG: boat physics).
-    const half = 30 / CONFIG.TARGET_BPM; // (60 / BPM) / 2
-    this.#forwardSpeed = speedForTrip(half - CONFIG.CROSSING_SLACK_S, CONFIG.BOAT_ACCEL_TAU_SECS);
-    this.#returnSpeed  = speedForTrip(half - CONFIG.RETURN_SLACK_S, CONFIG.BOAT_COAST_TAU_SECS);
-    this.#currentSpeed = this.#forwardSpeed * CONFIG.CURRENT_SPEED_FACTOR;
 
     requestAnimationFrame((t) => this.#rafLoop(t));
   }
@@ -136,11 +129,7 @@ export class TrainingGame {
         ...CONFIG,
         derived: {
           target_exhale_s: 30 / CONFIG.TARGET_BPM,
-          crossing_s: 30 / CONFIG.TARGET_BPM - CONFIG.CROSSING_SLACK_S,
-          return_s: 30 / CONFIG.TARGET_BPM - CONFIG.RETURN_SLACK_S,
-          forward_speed_pos_per_s: round(this.#forwardSpeed, 6),
-          current_speed_pos_per_s: round(this.#currentSpeed, 6),
-          return_speed_pos_per_s: round(this.#returnSpeed, 6),
+          boat: boatInfo(CONFIG.TARGET_BPM),
           breath_guide: this.#guideInfo(),
           day_cycle: dayCycleInfo(),
         },
@@ -253,26 +242,12 @@ export class TrainingGame {
   #tickBoat(dt, now) {
     // #blowing itself is updated per mic sample in pushSample().
 
-    // Momentum: velocity eases toward its target rather than snapping
-    // instantly, so a brief dip below threshold (a micro-pause, mic noise)
-    // doesn't immediately reverse the boat — it coasts forward for a moment
-    // first. Ramping up when blowing starts stays snappy (small tau);
-    // decaying away when it stops is deliberately slow (large tau) — that's
-    // the "a little more momentum" forgiveness.
-    // Not blowing: with the sheep on board the current only drifts the boat
-    // back gently; once it's delivered, the boat heads back within one breath in.
-    const targetVel = this.#blowing ? this.#forwardSpeed
-      : -(this.#hasSheep ? this.#currentSpeed : this.#returnSpeed);
-    const tau = this.#blowing ? CONFIG.BOAT_ACCEL_TAU_SECS : CONFIG.BOAT_COAST_TAU_SECS;
-    const alpha = 1 - Math.exp(-dt / tau);
-    this.#boatVel += (targetVel - this.#boatVel) * alpha;
-
-    this.#boatPos = Math.max(0, Math.min(1, this.#boatPos + this.#boatVel * dt));
-    // The boat stops at the banks: no momentum is stored while pushed
-    // against one, so the next trip always starts from rest, in step with
-    // the breath that starts it.
-    if (this.#boatPos >= 1) this.#boatVel = Math.min(0, this.#boatVel);
-    if (this.#boatPos <= 0) this.#boatVel = Math.max(0, this.#boatVel);
+    // Shared physics (boatPhysics.js): eased velocity, gentle drift
+    // mid-crossing, the way back within one breath in, stops at the banks.
+    const boat = { pos: this.#boatPos, vel: this.#boatVel };
+    stepBoat(boat, { pushing: this.#blowing, hasSheep: this.#hasSheep, dt }, this.#speeds);
+    this.#boatPos = boat.pos;
+    this.#boatVel = boat.vel;
 
     if (this.#boatPos >= 1 && this.#hasSheep) {
       this.#hasSheep = false;
@@ -346,7 +321,7 @@ export class TrainingGame {
   // state: a pause mid-crossing keeps the exhale prompt until the sheep is
   // delivered, and the inhale prompt stays until the boat is back. While the
   // boat waits at a bank (it arrives a little before the sun switches, see
-  // CROSSING_SLACK_S / RETURN_SLACK_S) it follows the sun, so text and sun
+  // boatPhysics.js) it follows the sun, so text and sun
   // never contradict each other when the child breathes with the sun.
   #hint(now) {
     const docked = this.#boatPos <= 0 || this.#boatPos >= 1;
@@ -369,15 +344,6 @@ export class TrainingGame {
     const half = 30 / CONFIG.TARGET_BPM;
     return { enabled: CONFIG.SUN_BREATH_GUIDE, starts_with: 'exhale', exhale_s: half, inhale_s: half, cycle_s: 2 * half };
   }
-}
-
-/**
- * Top speed (river widths/s) at which a boat starting at rest, easing
- * towards it with time constant tau, covers the whole river in tripS seconds:
- * distance(t) = v · (t − tau · (1 − e^(−t/tau))).
- */
-function speedForTrip(tripS, tau) {
-  return 1 / (tripS - tau * (1 - Math.exp(-tripS / tau)));
 }
 
 export default TrainingGame;

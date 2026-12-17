@@ -18,22 +18,19 @@ export const CONFIG = {
   TAP_COUNT_THRESHOLD: 3,    // ~6.7 taps/sec sustained to stay "pushing"
 
   // ── Boat physics ────────────────────────────────────────────────────────────
-  // Forward speed is a flat constant here (no breath-rate concept) — tuned so
-  // sustained max-rate tapping crosses the river in about the same time as a
-  // well-paced breath crossing, for comparable pacing between the two games.
-  FORWARD_SPEED_POS_PER_SEC: 1 / 3, // full crossing in 3s of sustained tapping
-  CURRENT_SPEED_FACTOR: 0.8,
-  BOAT_ACCEL_TAU_SECS: 0.15,
-  BOAT_COAST_TAU_SECS: 0.9,
+  // Same physics and pacing as the breath game (shared:
+  // src/shared/riverCrossing/boatPhysics.js), timed from PACE_BPM — keep it
+  // equal to trainingGame's TARGET_BPM so both conditions play at the same
+  // pace: a full crossing 2.5 s of sustained tapping, the way back 2.7 s.
+  PACE_BPM: 10,
 
   // ── Breathing-guide sun ────────────────────────────────────────────────────
   // The sun in the sky shows the breathing rhythm while playing (as in the
   // calibration): it shrinks while breathing out, grows while breathing in,
-  // starting with breathing out when the run starts. Rhythm: SUN_GUIDE_BPM.
+  // starting with breathing out when the run starts. Rhythm: PACE_BPM.
   // Off in this control version: a breathing cue here would make the control
   // condition a paced-breathing intervention too. On → same sun as the breath game.
   SUN_BREATH_GUIDE: false,
-  SUN_GUIDE_BPM: 10,
 
   // ── Background ──────────────────────────────────────────────────────────────
   CLOUD_COUNT: 5,
