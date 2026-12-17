@@ -172,9 +172,6 @@ export class TrainingGameControl {
 
     this.#tick(timestamp);
 
-    const c = this.#renderer.canvas;
-    c.width  = c.offsetWidth;
-    c.height = c.offsetHeight;
 
     this.#tickClouds(dt);
 
@@ -239,8 +236,8 @@ export class TrainingGameControl {
   // ── Background clouds (parallax, drift left→right with the current) ───────
 
   #initClouds() {
-    const w = this.#renderer.canvas.width  || 1200;
-    const h = this.#renderer.canvas.height || 820;
+    const w = this.#renderer.width  || 1200;
+    const h = this.#renderer.height || 820;
     this.#clouds = Array.from({ length: CONFIG.CLOUD_COUNT }, () => this.#makeCloud(w, h, true));
   }
 
@@ -255,8 +252,8 @@ export class TrainingGameControl {
   }
 
   #tickClouds(dt) {
-    const w = this.#renderer.canvas.width;
-    const h = this.#renderer.canvas.height;
+    const w = this.#renderer.width;
+    const h = this.#renderer.height;
     for (const c of this.#clouds) {
       c.x += c.speed * dt;
       if (c.x - c.size > w) Object.assign(c, this.#makeCloud(w, h, false));

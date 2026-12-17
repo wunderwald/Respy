@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { enterFullscreen } from './fullscreen.js';
 import { exportRun } from '../recording/runExport.js';
 import { startAutoFlush } from '../recording/dataApi.js';
-import { RotatePrompt, SubjectBadge } from './GameOverlays.jsx';
+import { RotatePrompt, SubjectBadge, MenuLink } from './GameOverlays.jsx';
 import './gamePage.css';
 
 export function TapGamePage({ GameClass }) {
@@ -42,6 +42,7 @@ export function TapGamePage({ GameClass }) {
     <div className="game-page">
       <div className="game-canvas-mount" ref={containerRef} onPointerDown={handlePointerDown} />
       <SubjectBadge visible={state === 'idle' || state === 'game_over'} />
+      <MenuLink visible={state === 'idle' || state === 'game_over'} />
       <RotatePrompt />
     </div>
   );

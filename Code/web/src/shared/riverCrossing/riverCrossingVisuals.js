@@ -9,13 +9,13 @@ export const VISUAL_CONFIG = {
   // ── Layout ──────────────────────────────────────────────────────────────
   RIVER_TOP_RATIO:        0.52,
   RIVER_BOTTOM_RATIO:     0.80,
-  RIVER_LEFT_BANK_RATIO:  0.16,
-  RIVER_RIGHT_BANK_RATIO: 0.16,
+  RIVER_LEFT_BANK_RATIO:  0.21,
+  RIVER_RIGHT_BANK_RATIO: 0.21,
 
   // ── Sheep ───────────────────────────────────────────────────────────────
   SHEEP_COUNT_RIGHT:    4,   // always-available flock on the right bank
   SHEEP_MAX_SHOWN_LEFT: 24,  // cap on delivered-sheep icons drawn on the left bank
-  SHEEP_SCALE: 1.7,
+  SHEEP_SCALE: 1.35,
   // Sheep on the banks wander slowly, mostly sideways. Each sheep gets its
   // own random pace within the period range; the sideways range is also
   // capped by the meadow's width, so sheep never leave their bank.
@@ -37,7 +37,7 @@ export const VISUAL_CONFIG = {
   // guide — and only sets behind the river once the run is over. Sky colors
   // and the scene tint: DAY_KEYS in RiverCrossingRenderer.js.
   DAY_CYCLE: true,
-  DAY_SUN_X: [0.22, 0.78],   // arc start/end, fraction of canvas width (over the river, clear of the trees)
+  DAY_SUN_X: [0.28, 0.72],   // arc start/end, fraction of canvas width (over the river, clear of the bank trees)
   DAY_SUN_NOON_Y: 0.2,       // sun centre at noon, fraction of canvas height (moved down if the rays wouldn't fit)
   DAY_SUN_NOON_GROWTH: 0.2,  // the sun is this much bigger at noon than low on the horizon
   DAY_SET_S: 3,              // after the run: seconds for the sun to set and night to fall

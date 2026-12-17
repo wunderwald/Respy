@@ -60,6 +60,7 @@ function dayLook(d) {
     top: rgb(top),
     horizon: rgb(tinted(mixArr(a.horizonRgb, b.horizonRgb, t))),
     cloud: rgb(tinted([255, 255, 255])),
+    cloudShade: rgb(tinted([214, 222, 240])),
     tint: `rgba(${tint.slice(0, 3).map(Math.round).join(',')},${tint[3].toFixed(3)})`,
     stars: lerp(a.stars, b.stars, t),
     // perceived brightness of the sky behind the HUD text (top of the screen)
@@ -87,7 +88,35 @@ const TEXT_NIGHT = { ink: '#fff6e8', soft: 'rgba(255,246,232,0.75)', halo: 'rgba
 function sheepColors(k) {
   const hue = (160 + ((k * 137.508) % 280)) % 360;
   const light = k % 2 ? 84 : 89;
-  return { wool: `hsl(${hue.toFixed(0)} 75% ${light}%)`, face: `hsl(${hue.toFixed(0)} 60% ${light - 9}%)` };
+  const hsl = (sat, l) => `hsl(${hue.toFixed(0)} ${sat}% ${Math.min(97, l)}%)`;
+  return {
+    wool: hsl(75, light), woolLight: hsl(80, light + 9), woolDark: hsl(55, light - 13),
+    face: hsl(60, light - 9), faceLight: hsl(65, light - 1), faceDark: hsl(45, light - 21),
+  };
+}
+
+// the original pale pink sheep (no colors given)
+const PLAIN_SHEEP = {
+  wool: '#ffe4ef', woolLight: '#ffffff', woolDark: '#efc3d5',
+  face: '#ffe4ef', faceLight: '#ffffff', faceDark: '#efc3d5',
+};
+
+// Simple 3D look: light comes from the top left. Round things get a radial
+// gradient (highlight top-left → base → shade bottom-right), flat things a
+// vertical one, and things standing on the meadow a soft shadow.
+const SHADOW = 'rgba(40, 70, 40, 0.16)';
+
+/**
+ * Radial "ball" gradient for a round shape at (cx, cy) with radius r. lx: 1 =
+ * highlight on the left, -1 = on the right (for shapes drawn mirrored, so the
+ * light still comes from the screen's left).
+ */
+function ballGradient(ctx, cx, cy, r, light, base, dark, lx = 1) {
+  const g = ctx.createRadialGradient(cx - r * 0.4 * lx, cy - r * 0.45, r * 0.08, cx, cy, r * 1.1);
+  g.addColorStop(0, light);
+  g.addColorStop(0.5, base);
+  g.addColorStop(1, dark);
+  return g;
 }
 
 export class RiverCrossingRenderer {
@@ -184,6 +213,30 @@ export class RiverCrossingRenderer {
   }
 
   get canvas() { return this.#canvas; }
+  /** Scene size in CSS pixels — the unit all drawing (and the game's clouds) uses. */
+  get width()  { return this.#canvas.clientWidth; }
+  get height() { return this.#canvas.clientHeight; }
+
+  #dpr = 1;
+
+  /**
+   * Matches the canvas's pixel buffer to its CSS size × device pixel ratio
+   * (sharp on phones/tablets; capped at 2 to keep the fill cost down) and
+   * sets the transform, so all drawing below is in CSS pixels.
+   */
+  #fitCanvas() {
+    const w = this.#canvas.clientWidth;
+    const h = this.#canvas.clientHeight;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (this.#canvas.width !== pw || this.#canvas.height !== ph) {
+      this.#canvas.width = pw;
+      this.#canvas.height = ph;
+    }
+    this.#dpr = dpr;
+    this.#ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w, h };
+  }
 
   /**
    * @param {object} d
@@ -200,8 +253,7 @@ export class RiverCrossingRenderer {
   draw({ state, countdownElapsed, score, timeLeftSecs, boatPos, hasSheep, sailAnim, clouds, now, hint,
          breathGuide = null, breathLevel = 0, dayProgress = null }) {
     const ctx = this.#ctx;
-    const w = this.#canvas.width;
-    const h = this.#canvas.height;
+    const { w, h } = this.#fitCanvas();
     if (!w || !h) return;
 
     this.#s = uiScale(w, h); // text/HUD scale for this frame
@@ -213,21 +265,21 @@ export class RiverCrossingRenderer {
 
     this.#drawBackground(ctx, w, h, layout.riverTop, day == null ? null : look);
     if (look.stars > 0.01) this.#drawStars(ctx, w, layout.riverTop, look.stars, now);
-    const cloudFill = day == null ? '#ffffff' : look.cloud;
+    const cloudColors = day == null ? ['#ffffff', '#d6def0'] : [look.cloud, look.cloudShade];
     if (breathGuide) {
       // in front of the clouds, so they never hide the breathing guide
-      this.#drawClouds(ctx, clouds, cloudFill);
+      this.#drawClouds(ctx, clouds, cloudColors);
       this.#drawGuideSun(ctx, w, h, layout.riverTop, now, day, breathGuide, breathLevel);
     } else {
       this.#drawSun(ctx, w, h, layout.riverTop, now, day);
-      this.#drawClouds(ctx, clouds, cloudFill);
+      this.#drawClouds(ctx, clouds, cloudColors);
     }
 
     // The landscape — with the day cycle drawn on its own layer first, so the
     // time-of-day tint (morning gold, evening red, night blue) colors exactly
     // the landscape: trees and the mast still cover a low sun, but the sun
     // itself is never tinted.
-    const land = day == null ? ctx : this.#landLayer(w, h);
+    const land = day == null ? ctx : this.#landLayer();
     this.#drawRiver(land, layout, now);
     this.#drawFish(land, layout, now);
     this.#drawBank(land, layout, 'left');
@@ -241,7 +293,7 @@ export class RiverCrossingRenderer {
       land.fillStyle = look.tint;
       land.fillRect(0, 0, w, h);
       land.restore();
-      ctx.drawImage(land.canvas, 0, 0);
+      ctx.drawImage(land.canvas, 0, 0, w, h);
     }
 
     // HUD and state texts — on the night sky light, with a soft dark halo
@@ -312,12 +364,14 @@ export class RiverCrossingRenderer {
 
   #land = null; // offscreen layer for the landscape (day cycle only)
 
-  /** The cleared landscape layer, sized like the main canvas. */
-  #landLayer(w, h) {
+  /** The cleared landscape layer, sized like the main canvas, drawing in CSS pixels. */
+  #landLayer() {
     if (!this.#land) this.#land = document.createElement('canvas').getContext('2d');
     const c = this.#land.canvas;
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    else this.#land.clearRect(0, 0, w, h);
+    const main = this.#canvas;
+    if (c.width !== main.width || c.height !== main.height) { c.width = main.width; c.height = main.height; }
+    else { this.#land.setTransform(1, 0, 0, 1, 0, 0); this.#land.clearRect(0, 0, c.width, c.height); }
+    this.#land.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
     return this.#land;
   }
 
@@ -429,12 +483,17 @@ export class RiverCrossingRenderer {
     });
   }
 
-  #drawClouds(ctx, clouds, fill) {
+  // Clouds: lit from above — full color on top, a soft blue-grey underside.
+  #drawClouds(ctx, clouds, [fill, shade]) {
     if (!clouds) return;
-    ctx.fillStyle = fill;
     ctx.strokeStyle = COLORS.inkFaint;
     ctx.lineWidth = 2;
     for (const c of clouds) {
+      const g = ctx.createLinearGradient(0, c.y - c.size * 0.5, 0, c.y + c.size * 0.5);
+      g.addColorStop(0, fill);
+      g.addColorStop(0.45, fill);
+      g.addColorStop(1, shade);
+      ctx.fillStyle = g;
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, c.size, c.size * 0.5, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -453,7 +512,10 @@ export class RiverCrossingRenderer {
 
     // The water fills all the way to the bottom of the screen (deeper than
     // the visible wave band, where the boat actually sails).
-    ctx.fillStyle = COLORS.river;
+    const water = ctx.createLinearGradient(0, riverTop, 0, groundBottom);
+    water.addColorStop(0, '#93e0fa');   // lighter near the far bank
+    water.addColorStop(1, '#5cc3ea');   // deeper in front
+    ctx.fillStyle = water;
     ctx.fillRect(riverLeftX, riverTop, riverRightX - riverLeftX, groundBottom - riverTop);
 
     // waves travel left → right, matching the current direction — spanning
@@ -538,7 +600,10 @@ export class RiverCrossingRenderer {
     const x0 = side === 'left' ? 0 : riverRightX;
     const x1 = side === 'left' ? riverLeftX : w;
 
-    ctx.fillStyle = COLORS.bank;
+    const grass = ctx.createLinearGradient(0, riverTop, 0, groundBottom);
+    grass.addColorStop(0, '#d6f7d1');
+    grass.addColorStop(1, '#b3e8ae');
+    ctx.fillStyle = grass;
     ctx.fillRect(x0, riverTop, x1 - x0, groundBottom - riverTop);
 
     ctx.strokeStyle = COLORS.ink;
@@ -558,23 +623,34 @@ export class RiverCrossingRenderer {
   }
 
   // Brown trunk, green canopy — a deliberate spot of color against the
-  // otherwise monochrome-ink line art.
+  // otherwise monochrome-ink line art. Shaded: lit from the top left.
   #drawTree(ctx, x, groundY, scale = 1) {
     const trunkH  = 24 * scale;
     const canopyR = 15 * scale;
+    const trunkW  = Math.max(1.5, 3 * scale);
 
-    ctx.strokeStyle = '#7a5233';
-    ctx.lineWidth = Math.max(1.5, 3 * scale);
+    // soft shadow at the foot, falling to the right
+    ctx.fillStyle = SHADOW;
+    ctx.beginPath();
+    ctx.ellipse(x + canopyR * 0.35, groundY + 1, canopyR * 0.75, canopyR * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const bark = ctx.createLinearGradient(x - trunkW / 2, 0, x + trunkW / 2, 0);
+    bark.addColorStop(0, '#9a6d47');
+    bark.addColorStop(1, '#5e3e25');
+    ctx.strokeStyle = bark;
+    ctx.lineWidth = trunkW;
     ctx.beginPath();
     ctx.moveTo(x, groundY);
     ctx.lineTo(x, groundY - trunkH);
     ctx.stroke();
 
-    ctx.fillStyle = '#7fcf6e';
+    const cy = groundY - trunkH - canopyR * 0.55;
+    ctx.fillStyle = ballGradient(ctx, x, cy, canopyR, '#b4eca1', '#7fcf6e', '#4f9c45');
     ctx.strokeStyle = '#4a9a46';
     ctx.lineWidth = Math.max(1.2, 2 * scale);
     ctx.beginPath();
-    ctx.arc(x, groundY - trunkH - canopyR * 0.55, canopyR, 0, Math.PI * 2);
+    ctx.arc(x, cy, canopyR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -635,20 +711,29 @@ export class RiverCrossingRenderer {
    * @param {number} [pose.step=0]    -1..1 leg swing (0 = standing)
    * @param {{wool: string, face: string}} [pose.colors]  default: the original pale pink
    */
-  #drawSheep(ctx, x, y, scale = 1, { facing = 1, step = 0, colors = null } = {}) {
+  #drawSheep(ctx, x, y, scale = 1, { facing = 1, step = 0, colors = null, shadow = true } = {}) {
+    const c = colors ?? PLAIN_SHEEP;
+    // soft shadow on the meadow, under the feet (doesn't bob)
+    if (shadow) {
+      ctx.fillStyle = SHADOW;
+      ctx.beginPath();
+      ctx.ellipse(x + 2 * scale, y + 13 * scale, 13 * scale, 2.8 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.save();
     ctx.translate(x, y - Math.abs(step) * 0.8 * scale); // slight bob while walking
     ctx.scale(scale * facing, scale);
     ctx.strokeStyle = COLORS.ink;
-    ctx.fillStyle = colors?.wool ?? COLORS.bg;
     ctx.lineWidth = 1.6;
-
+    // light from the top left of the screen, also for mirrored sheep
+    ctx.fillStyle = ballGradient(ctx, 0, 0, 12, c.woolLight, c.wool, c.woolDark, facing);
     ctx.beginPath();
     ctx.ellipse(0, 0, 12, 8, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = colors?.face ?? COLORS.bg;
+    ctx.fillStyle = ballGradient(ctx, -13, -2, 5, c.faceLight, c.face, c.faceDark, facing);
     ctx.beginPath();
     ctx.arc(-13, -2, 5, 0, Math.PI * 2);
     ctx.fill();
@@ -682,7 +767,11 @@ export class RiverCrossingRenderer {
     ctx.fillStyle = COLORS.bg;
     ctx.lineWidth = 2;
 
-    // hull
+    // hull — light deck edge, darker towards the waterline
+    const hull = ctx.createLinearGradient(0, -4, 0, 14);
+    hull.addColorStop(0, '#fff6fa');
+    hull.addColorStop(1, '#eab9cd');
+    ctx.fillStyle = hull;
     ctx.beginPath();
     ctx.moveTo(-26, 6);
     ctx.quadraticCurveTo(0, 20, 26, 6);
@@ -720,7 +809,7 @@ export class RiverCrossingRenderer {
     ctx.stroke();
 
     // cargo sheep
-    if (hasSheep) this.#drawSheep(ctx, -10, 1, 0.55, { colors: cargo });
+    if (hasSheep) this.#drawSheep(ctx, -10, 1, 0.55, { colors: cargo, shadow: false });
 
     ctx.restore();
   }

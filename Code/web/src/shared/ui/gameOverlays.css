@@ -64,3 +64,17 @@
 .subject-badge-missing {
   color: #b3261e;
 }
+
+/* ── Back to the menu (home-screen web app only) ──────────────────────────── */
+.menu-link {
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  z-index: 5;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+  color: #4a3350;
+  text-decoration: none;
+}

@@ -34,9 +34,14 @@ export function drawSun(ctx, cx, cy, r, {
     ctx.stroke();
   }
 
+  // face: lit from the top left, warmer towards the edge
+  const face = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.05, 0, 0, r);
+  face.addColorStop(0, '#fff6c4');
+  face.addColorStop(0.55, FACE_COLOR);
+  face.addColorStop(1, '#ffc94a');
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = FACE_COLOR;
+  ctx.fillStyle = face;
   ctx.fill();
   ctx.strokeStyle = ink;
   ctx.lineWidth = 2 * lineScale;
