@@ -5,7 +5,7 @@ export { STATE } from '../shared/riverCrossing/riverCrossingVisuals.js';
 export const CONFIG = {
   // ── Timing ──────────────────────────────────────────────────────────────────
   TARGET_BPM: 10,            // sets the boat's forward speed via half the breath period (10bpm = 6s cycle = 3s exhale)
-  GAME_DURATION_SECS: 180,   // 3 minutes
+  GAME_DURATION_SECS: 300,   // 5 minutes
 
   // ── Breath / blow detection ────────────────────────────────────────────────
   BLOW_THRESHOLD: 0.40,
@@ -24,6 +24,12 @@ export const CONFIG = {
   // every brief dip below BLOW_THRESHOLD.
   BOAT_ACCEL_TAU_SECS: 0.15,
   BOAT_COAST_TAU_SECS: 0.9,
+
+  // ── Breathing-guide sun ────────────────────────────────────────────────────
+  // The sun in the sky shows the breathing rhythm while playing (as in the
+  // calibration): it shrinks while breathing out, grows while breathing in,
+  // starting with breathing out when the run starts. Rhythm: TARGET_BPM (10/min = 3 s out, 3 s in).
+  SUN_BREATH_GUIDE: true,
 
   // ── Background ──────────────────────────────────────────────────────────────
   CLOUD_COUNT: 5,

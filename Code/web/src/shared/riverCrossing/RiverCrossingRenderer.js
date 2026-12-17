@@ -1,6 +1,6 @@
 import { VISUAL_CONFIG as CONFIG, STATE } from './riverCrossingVisuals.js';
 import { uiScale, font } from '../ui/canvasText.js';
-import { drawSun } from './sun.js';
+import { drawSun, easeInOut, breathGuidePhase } from './sun.js';
 
 // ── RiverCrossingRenderer ────────────────────────────────────────────────────
 // Bright pastel line-art rendering, sized for young kids: soft pink sky,
@@ -23,6 +23,16 @@ const COLORS = {
 
 const FISH_COLORS = ['#f48fb1', '#ce93d8', '#f06292', '#ba68c8'];
 
+// Pastel wool color of sheep number k (every sheep on both banks has its own
+// k). Hues step by the golden angle, so any run of consecutive sheep is
+// spread around the color wheel; greens (hue 80–160) are skipped so no sheep
+// blends into the meadow. The face is a slightly deeper shade of the wool.
+function sheepColors(k) {
+  const hue = (160 + ((k * 137.508) % 280)) % 360;
+  const light = k % 2 ? 84 : 89;
+  return { wool: `hsl(${hue.toFixed(0)} 75% ${light}%)`, face: `hsl(${hue.toFixed(0)} 60% ${light - 9}%)` };
+}
+
 export class RiverCrossingRenderer {
   #canvas;
   #ctx;
@@ -44,14 +54,14 @@ export class RiverCrossingRenderer {
     this.#canvas = container.querySelector('#game-canvas');
     this.#ctx = this.#canvas.getContext('2d');
 
-    this.#rightSheepScatter = RiverCrossingRenderer.#makeScatter(CONFIG.SHEEP_COUNT_RIGHT);
-    this.#leftSheepScatter  = RiverCrossingRenderer.#makeScatter(CONFIG.SHEEP_MAX_SHOWN_LEFT);
+    this.#rightSheepScatter = RiverCrossingRenderer.#makeScatter(CONFIG.SHEEP_COUNT_RIGHT, 0);
+    this.#leftSheepScatter  = RiverCrossingRenderer.#makeScatter(CONFIG.SHEEP_MAX_SHOWN_LEFT, CONFIG.SHEEP_COUNT_RIGHT);
     this.#leftTrees  = RiverCrossingRenderer.#makeTrees(CONFIG.TREE_COUNT_PER_BANK);
     this.#rightTrees = RiverCrossingRenderer.#makeTrees(CONFIG.TREE_COUNT_PER_BANK);
     this.#fish = RiverCrossingRenderer.#makeFish(CONFIG.FISH_COUNT);
   }
 
-  static #makeScatter(count) {
+  static #makeScatter(count, colorOffset) {
     const [pMin, pMax] = CONFIG.SHEEP_WANDER_PERIOD_S;
     const rate = () => (2 * Math.PI) / lerp(pMin, pMax, Math.random()); // rad/s
     // Each sheep gets its own horizontal band of the meadow (bands shuffled,
@@ -63,7 +73,8 @@ export class RiverCrossingRenderer {
       const j = Math.floor(Math.random() * (i + 1));
       [bands[i], bands[j]] = [bands[j], bands[i]];
     }
-    return bands.map((band) => ({
+    return bands.map((band, i) => ({
+      colors: sheepColors(colorOffset + i),
       tx: Math.random(),
       ty: (band + 0.5 + (Math.random() - 0.5) * 0.2) / count,
       // wander: two overlaid slow sines sideways (so the walk isn't a plain
@@ -108,7 +119,17 @@ export class RiverCrossingRenderer {
 
   get canvas() { return this.#canvas; }
 
-  draw({ state, countdownElapsed, score, timeLeftSecs, boatPos, hasSheep, sailAnim, clouds, now, hint }) {
+  /**
+   * @param {object} d
+   * @param {object} [d.breathGuide]  set when the sun shows the breathing
+   *   rhythm: { exhaleS, inhaleS, t } — t = seconds since the guide started
+   *   (null while not playing: the sun then rests at full size). Omitted:
+   *   the plain small sun in the corner.
+   * @param {number} [d.breathLevel]  0..1 live breath level, lengthens the
+   *   guide sun's rays (breath game only)
+   */
+  draw({ state, countdownElapsed, score, timeLeftSecs, boatPos, hasSheep, sailAnim, clouds, now, hint,
+         breathGuide = null, breathLevel = 0 }) {
     const ctx = this.#ctx;
     const w = this.#canvas.width;
     const h = this.#canvas.height;
@@ -118,14 +139,21 @@ export class RiverCrossingRenderer {
     const layout = this.#layout(w, h);
 
     this.#drawBackground(ctx, w, h, layout.riverTop);
-    this.#drawSun(ctx, w, h, now);
-    this.#drawClouds(ctx, clouds);
+    if (breathGuide) {
+      // in front of the clouds, so they never hide the breathing guide
+      this.#drawClouds(ctx, clouds);
+      this.#drawGuideSun(ctx, w, h, now, breathGuide, breathLevel);
+    } else {
+      this.#drawSun(ctx, w, h, now);
+      this.#drawClouds(ctx, clouds);
+    }
     this.#drawRiver(ctx, layout, now);
     this.#drawFish(ctx, layout, now);
     this.#drawBank(ctx, layout, 'left');
     this.#drawBank(ctx, layout, 'right');
     this.#drawSheepFlock(ctx, layout, score, now);
-    this.#drawBoat(ctx, layout, { boatPos, hasSheep, sailAnim, now });
+    const cargo = this.#leftSheepScatter[score % CONFIG.SHEEP_MAX_SHOWN_LEFT].colors;
+    this.#drawBoat(ctx, layout, { boatPos, hasSheep, sailAnim, now, cargo });
     this.#drawCounters(ctx, w, score, timeLeftSecs);
 
     // Optional per-game caption shown only while actually playing — e.g. the
@@ -178,6 +206,44 @@ export class RiverCrossingRenderer {
     const cy = h * 0.12 + Math.sin(t * 0.5 + 1.3) * r * 0.18;
 
     drawSun(ctx, cx, cy, r, { ink: COLORS.ink });
+  }
+
+  // The sun as breathing guide — same animation as in the calibration: it
+  // shrinks with an "o" mouth while breathing out and grows smiling while
+  // breathing in. Bigger range than the plain sun, so it sits a bit further
+  // in from the corner; the radius is eased so switching between resting
+  // (not playing) and guiding never jumps.
+  #sunR = null;
+  #sunLastNow = null;
+
+  #drawGuideSun(ctx, w, h, now, guide, level) {
+    const m = Math.min(w, h);
+    const rMin = m * CONFIG.GUIDE_SUN_MIN_R;
+    const rMax = m * CONFIG.GUIDE_SUN_MAX_R;
+
+    let target = rMax * (1 + 0.03 * Math.sin(now / 400)); // resting: full size, gentle pulse
+    let mouth = 'smile';
+    if (guide.t != null) {
+      const { phase, p } = breathGuidePhase(guide.t, guide.exhaleS, guide.inhaleS);
+      if (phase === 'out') { target = lerp(rMax, rMin, easeInOut(p)); mouth = 'blow'; }
+      else target = lerp(rMin, rMax, easeInOut(p));
+    }
+    const dt = this.#sunLastNow == null ? 0 : Math.min(0.1, (now - this.#sunLastNow) / 1000);
+    this.#sunLastNow = now;
+    this.#sunR = this.#sunR == null ? target : this.#sunR + (target - this.#sunR) * (1 - Math.exp(-dt / 0.08));
+    const r = this.#sunR;
+
+    // Room for the longest rays (≈1.95 r at full breath level) at full size.
+    const reach = rMax * 2;
+    const t = now / 1000;
+    const cx = Math.max(w * 0.10, reach) + Math.sin(t * 0.35) * r * 0.06;
+    const cy = Math.max(h * 0.12, reach) + Math.sin(t * 0.5 + 1.3) * r * 0.08;
+    drawSun(ctx, cx, cy, r, {
+      ink: COLORS.ink,
+      lineScale: Math.max(1, r / 40),
+      mouth,
+      rayBoost: Math.max(0, Math.min(1, level)),
+    });
   }
 
   #drawClouds(ctx, clouds) {
@@ -376,7 +442,7 @@ export class RiverCrossingRenderer {
     return {
       x: lerp(x0 + amp, x1 - amp, s.tx) + x * amp,
       y: lerp(y0, y1, s.ty) + y * CONFIG.SHEEP_WANDER_Y_PX * scale,
-      pose: { facing: s.facing, step: Math.sin(t * 9 + s.p1) * speed },
+      pose: { facing: s.facing, step: Math.sin(t * 9 + s.p1) * speed, colors: s.colors },
     };
   }
 
@@ -384,13 +450,14 @@ export class RiverCrossingRenderer {
    * @param {object} [pose]
    * @param {number} [pose.facing=1]  1 = head on the left (as drawn), -1 = mirrored
    * @param {number} [pose.step=0]    -1..1 leg swing (0 = standing)
+   * @param {{wool: string, face: string}} [pose.colors]  default: the original pale pink
    */
-  #drawSheep(ctx, x, y, scale = 1, { facing = 1, step = 0 } = {}) {
+  #drawSheep(ctx, x, y, scale = 1, { facing = 1, step = 0, colors = null } = {}) {
     ctx.save();
     ctx.translate(x, y - Math.abs(step) * 0.8 * scale); // slight bob while walking
     ctx.scale(scale * facing, scale);
     ctx.strokeStyle = COLORS.ink;
-    ctx.fillStyle = COLORS.bg;
+    ctx.fillStyle = colors?.wool ?? COLORS.bg;
     ctx.lineWidth = 1.6;
 
     ctx.beginPath();
@@ -398,6 +465,7 @@ export class RiverCrossingRenderer {
     ctx.fill();
     ctx.stroke();
 
+    ctx.fillStyle = colors?.face ?? COLORS.bg;
     ctx.beginPath();
     ctx.arc(-13, -2, 5, 0, Math.PI * 2);
     ctx.fill();
@@ -415,7 +483,7 @@ export class RiverCrossingRenderer {
 
   // ── Boat ────────────────────────────────────────────────────────────────────
 
-  #drawBoat(ctx, layout, { boatPos, hasSheep, sailAnim, now }) {
+  #drawBoat(ctx, layout, { boatPos, hasSheep, sailAnim, now, cargo }) {
     const { riverLeftX, riverRightX, riverY } = layout;
     const margin = 26 * CONFIG.BOAT_SCALE;
     const x = lerp(riverRightX - margin, riverLeftX + margin, boatPos);
@@ -469,7 +537,7 @@ export class RiverCrossingRenderer {
     ctx.stroke();
 
     // cargo sheep
-    if (hasSheep) this.#drawSheep(ctx, -10, 1, 0.55);
+    if (hasSheep) this.#drawSheep(ctx, -10, 1, 0.55, { colors: cargo });
 
     ctx.restore();
   }

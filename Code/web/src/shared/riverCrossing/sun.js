@@ -63,3 +63,16 @@ export function drawSun(ctx, cx, cy, r, {
 
   ctx.restore();
 }
+
+/** Smooth 0→1 ramp, same easing as the calibration sun. */
+export function easeInOut(t) { return 0.5 - 0.5 * Math.cos(Math.PI * t); }
+
+/**
+ * Where in the breathing guide we are, t seconds after it started. Starts
+ * with breathing out (the game's first prompt is "Puste in das Segel!"),
+ * then alternates. Returns the phase ('out' | 'in') and how far into it (0..1).
+ */
+export function breathGuidePhase(t, exhaleS, inhaleS) {
+  const u = ((t % (exhaleS + inhaleS)) + (exhaleS + inhaleS)) % (exhaleS + inhaleS);
+  return u < exhaleS ? { phase: 'out', p: u / exhaleS } : { phase: 'in', p: (u - exhaleS) / inhaleS };
+}

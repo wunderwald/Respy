@@ -96,7 +96,7 @@ Run these in a terminal on your computer:
 POST <VITE_DATA_API_URL>
 Content-Type: application/json
 
-{ "schema_version": 1, "run_id": "uuid", "session_id": "uuid", "run_index": 1,
+{ "schema_version": 1, "run_id": "uuid", "subject_id": "P01", "session_id": "uuid", "run_index": 1,
   "game": "trainingGame", "variant": "breath",
   "time": { "started_at": "2026-11-19T10:03:27.120Z", "ended_at": "…", "duration_s": 180.004, … },
   "summary": { "sheep_delivered": 12, … },
@@ -104,8 +104,9 @@ Content-Type: application/json
   "events": [ … ], "timeseries": { … } }
 ```
 
+`subject_id` comes from `?subject=…` in the game's URL. It is `null` when the game was opened without it; the run is still stored, with an empty `subject_id` column.
 `audio` and `calibration` are only present for the breath variant. The body
-is about 0.3 MB for a tap run and up to about 1 MB for a 3-minute breath run,
+is about 0.5 MB for a tap run and up to about 1.3 MB for a 5-minute breath run,
 so the endpoint's request size limit must allow at least 5 MB to be safe.
 
 ## What the endpoint must do

@@ -131,6 +131,7 @@ export class TrainingGame {
           target_exhale_s: 30 / CONFIG.TARGET_BPM,
           forward_speed_pos_per_s: round(this.#forwardSpeed, 6),
           current_speed_pos_per_s: round(this.#currentSpeed, 6),
+          breath_guide: this.#guideInfo(),
         },
       },
       detection: {
@@ -316,7 +317,21 @@ export class TrainingGame {
       hint: this.#state === STATE.PLAYING
         ? (this.#hasSheep ? 'Puste in das Segel!' : 'Atme ein')
         : null,
+      // Sun as breathing guide: timed from the run start (t = 0 → start of
+      // the first breath out); rays follow the live (smoothed) breath level.
+      breathGuide: CONFIG.SUN_BREATH_GUIDE ? {
+        exhaleS: 30 / CONFIG.TARGET_BPM,
+        inhaleS: 30 / CONFIG.TARGET_BPM,
+        t: this.#state === STATE.PLAYING ? (now - this.#playStartTime) / 1000 : null,
+      } : null,
+      breathLevel: this.#state === STATE.PLAYING ? this.#smoother.value : 0,
     };
+  }
+
+  /** The breathing guide's timing, for the run data: phase at t_ms = ((t_ms/1000) mod cycle_s) < exhale_s ? out : in. */
+  #guideInfo() {
+    const half = 30 / CONFIG.TARGET_BPM;
+    return { enabled: CONFIG.SUN_BREATH_GUIDE, starts_with: 'exhale', exhale_s: half, inhale_s: half, cycle_s: 2 * half };
   }
 }
 

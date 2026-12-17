@@ -38,7 +38,7 @@ def main():
     setup_logging(args.verbose)
 
     conn = connect(args.db_local)
-    ids = select_ids(conn, args.run_id, args.since, args.game, args.last)
+    ids = select_ids(conn, args.run_id, args.since, args.game, args.last, args.subject)
     print(f"\nDatabase {conn.db.decode()} on {conn.host}: {len(ids)} run(s) selected")
     if not ids:
         return 0
@@ -46,10 +46,14 @@ def main():
 
     [totals] = query(conn, f"""
         SELECT COUNT(*) AS runs, COUNT(DISTINCT session_id) AS sessions,
+               COUNT(DISTINCT subject_id) AS subjects, SUM(subject_id IS NULL) AS no_subject,
                MIN(started_at) AS first, MAX(started_at) AS last,
                ROUND(SUM(LENGTH(data)) / 1048576, 1) AS mb
         FROM game_runs WHERE id IN ({id_list})""")
-    print(f"  {totals['runs']} runs in {totals['sessions']} sessions, {totals['mb']} MB of run data")
+    print(f"  {totals['runs']} runs in {totals['sessions']} sessions from {totals['subjects']} subjects, "
+          f"{totals['mb']} MB of run data")
+    if totals["no_subject"]:
+        print(f"  {totals['no_subject']} run(s) without a subject ID (game opened without ?subject=…)")
     print(f"  first run started {local_time(totals['first'])}, last {local_time(totals['last'])} (Vienna time)")
 
     print("\nPer game")
@@ -60,6 +64,14 @@ def main():
         [("game", "game"), ("variant", "variant"), ("runs", "runs"), ("avg_duration_s", "avg s"),
          ("avg_sheep", "avg sheep"), ("max_sheep", "max sheep")])
 
+    print("\nPer subject")
+    print_table(query(conn, f"""
+        SELECT COALESCE(subject_id, '(none)') AS subject, SUM(variant = 'breath') AS breath,
+               SUM(variant = 'tap') AS tap, MIN(started_at) AS first, MAX(started_at) AS last
+        FROM game_runs WHERE id IN ({id_list}) GROUP BY subject_id ORDER BY MIN(started_at)"""),
+        [("subject", "subject"), ("breath", "breath runs"), ("tap", "tap runs"), ("first", "first run (UTC)"),
+         ("last", "last run (UTC)")])
+
     print("\nPer day (UTC)")
     print_table(query(conn, f"""
         SELECT DATE(started_at) AS day, SUM(variant = 'breath') AS breath, SUM(variant = 'tap') AS tap,
@@ -68,7 +80,7 @@ def main():
         [("day", "day"), ("breath", "breath runs"), ("tap", "tap runs"), ("sessions", "sessions")])
 
     recent = query(conn, f"""
-        SELECT id, run_id, variant, started_at, duration_s, sheep_delivered,
+        SELECT id, run_id, subject_id, variant, started_at, duration_s, sheep_delivered,
                JSON_LENGTH(data, '$.events') AS events,
                JSON_VALUE(data, '$.timeseries.n_samples') AS samples,
                JSON_VALUE(data, '$.timeseries.effective_rate_hz') AS rate_hz,
@@ -81,7 +93,7 @@ def main():
         r["run_id"] = r["run_id"][:8] + "…"
         r["cal_forced"] = "YES" if str(r["cal_forced"]).lower() in ("1", "true") else ""
     print(f"\nMost recent {len(recent)} run(s) (Vienna time; 'forced' = calibration continued despite a warning)")
-    print_table(recent, [("id", "id"), ("run_id", "run_id"), ("variant", "variant"), ("started", "started"),
+    print_table(recent, [("id", "id"), ("run_id", "run_id"), ("subject_id", "subject"), ("variant", "variant"), ("started", "started"),
                          ("duration_s", "s"), ("sheep_delivered", "sheep"), ("events", "events"),
                          ("samples", "samples"), ("rate_hz", "Hz"), ("kb", "KB"), ("cal_forced", "forced"),
                          ("device", "device")])

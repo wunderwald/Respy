@@ -14,7 +14,11 @@ export function enterFullscreen() {
   try {
     if (el.requestFullscreen) {
       // navigationUI: 'hide' — ask Android Chrome to hide its nav bar too.
-      el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      // Then lock landscape: Android allows that only in fullscreen; iOS
+      // never (there, the rotate prompt in GameOverlays.jsx does the job).
+      el.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => screen.orientation?.lock?.('landscape'))
+        .catch(() => {});
     } else if (el.webkitRequestFullscreen) {
       el.webkitRequestFullscreen();
     }

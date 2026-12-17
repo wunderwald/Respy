@@ -90,7 +90,10 @@ export class TrainingGameControl {
       game: 'trainingGameControl',
       variant: 'tap',
       ...base,
-      config: { ...CONFIG },
+      config: {
+        ...CONFIG,
+        derived: { breath_guide: this.#guideInfo() },
+      },
       detection: {
         method: 'pushing while at least count_threshold taps fall within the last window_ms',
         window_ms: CONFIG.TAP_WINDOW_MS,
@@ -284,7 +287,19 @@ export class TrainingGameControl {
       // Only during the tapping phase itself — not on the idle/countdown/
       // game-over screens, which have their own "tap to…" text.
       hint: this.#state === STATE.PLAYING ? 'Tippe so schnell du kannst!' : null,
+      // Sun as breathing guide — off by default here, see SUN_BREATH_GUIDE.
+      breathGuide: CONFIG.SUN_BREATH_GUIDE ? {
+        exhaleS: 30 / CONFIG.SUN_GUIDE_BPM,
+        inhaleS: 30 / CONFIG.SUN_GUIDE_BPM,
+        t: this.#state === STATE.PLAYING ? (now - this.#playStartTime) / 1000 : null,
+      } : null,
     };
+  }
+
+  /** The breathing guide's timing, for the run data. */
+  #guideInfo() {
+    const half = 30 / CONFIG.SUN_GUIDE_BPM;
+    return { enabled: CONFIG.SUN_BREATH_GUIDE, starts_with: 'exhale', exhale_s: half, inhale_s: half, cycle_s: 2 * half };
   }
 }
 

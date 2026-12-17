@@ -91,6 +91,7 @@ function utcTimestamp(mixed $iso): ?string
 $errors = [];
 $runId = $doc['run_id'] ?? null;
 $sessionId = $doc['session_id'] ?? null;
+$subjectId = $doc['subject_id'] ?? null; // from ?subject=… in the game URL; may be missing
 $game = $doc['game'] ?? null;
 $variant = $doc['variant'] ?? null;
 $runIndex = $doc['run_index'] ?? null;
@@ -102,6 +103,9 @@ $sheep = $doc['summary']['sheep_delivered'] ?? null;
 
 if (!is_string($runId) || !preg_match(ID_PATTERN, $runId)) $errors[] = 'run_id';
 if (!is_string($sessionId) || !preg_match(ID_PATTERN, $sessionId)) $errors[] = 'session_id';
+// 1–64 characters (= the column size; /u also rejects invalid UTF-8), no control characters
+if ($subjectId !== null && (!is_string($subjectId) || !preg_match('/^.{1,64}$/us', $subjectId)
+        || preg_match('/[\x00-\x1F\x7F]/', $subjectId))) $errors[] = 'subject_id';
 if (!is_string($game) || !array_key_exists($game, GAMES)) $errors[] = 'game';
 elseif ($variant !== GAMES[$game]) $errors[] = 'variant';
 if (!is_int($runIndex) || $runIndex < 1) $errors[] = 'run_index';
@@ -141,12 +145,12 @@ try {
 try {
     $stmt = $pdo->prepare(
         'INSERT INTO game_runs
-           (run_id, session_id, run_index, schema_version, game, variant,
+           (run_id, session_id, subject_id, run_index, schema_version, game, variant,
             started_at, ended_at, duration_s, sheep_delivered, client_ip, data)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)'
     );
     $stmt->execute([
-        $runId, $sessionId, $runIndex, $schemaVersion, $game, $variant,
+        $runId, $sessionId, $subjectId, $runIndex, $schemaVersion, $game, $variant,
         $startedAt, $endedAt, $duration, $sheep,
         $raw, // the document exactly as received
     ]);

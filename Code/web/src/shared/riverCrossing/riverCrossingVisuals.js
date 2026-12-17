@@ -23,6 +23,12 @@ export const VISUAL_CONFIG = {
   SHEEP_WANDER_Y_PX:     3,         // small up/down sway
   SHEEP_WANDER_PERIOD_S: [9, 20],   // slowest/fastest back-and-forth cycle
 
+  // ── Breathing-guide sun (games with SUN_BREATH_GUIDE on) ─────────────────
+  // Radius as a fraction of the canvas's shorter side: fully breathed out
+  // (small) vs. fully breathed in (big). The plain sun is 0.055.
+  GUIDE_SUN_MIN_R: 0.045,
+  GUIDE_SUN_MAX_R: 0.085,
+
   // ── Boat / sailor size ──────────────────────────────────────────────────
   BOAT_SCALE: 2.8,
 

@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS game_runs (
   id               BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
   run_id           CHAR(36)         NOT NULL,           -- doc.run_id (UUID), unique per run
   session_id       CHAR(36)         NOT NULL,           -- doc.session_id, one per page load
+  subject_id       VARCHAR(64)      NULL,               -- doc.subject_id, from ?subject=… in the game URL
   run_index        INT UNSIGNED     NOT NULL,           -- doc.run_index within the session
   schema_version   SMALLINT UNSIGNED NOT NULL,          -- doc.schema_version
   game             VARCHAR(64)      NOT NULL,           -- 'trainingGame' | 'trainingGameControl'
@@ -27,8 +28,14 @@ CREATE TABLE IF NOT EXISTS game_runs (
   PRIMARY KEY (id),
   UNIQUE KEY uq_run_id (run_id),                       -- retried uploads are no-ops
   KEY ix_session (session_id),
+  KEY ix_subject (subject_id),
   KEY ix_game_started (game, variant, started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migration for a table created before subject_id existed (run once):
+--   ALTER TABLE game_runs
+--     ADD COLUMN subject_id VARCHAR(64) NULL AFTER session_id,
+--     ADD KEY ix_subject (subject_id);
 
 -- Times: started_at, ended_at and received_at are all TIMESTAMP, which the
 -- server stores as UTC and shows in the time zone of whoever is looking
@@ -37,7 +44,7 @@ CREATE TABLE IF NOT EXISTS game_runs (
 -- values are in: the endpoint runs SET time_zone = '+00:00' before inserting
 -- the UTC times from doc.time. (TIMESTAMP ends in 2038 — fine for the study.)
 
--- One run document is roughly 0.3 MB (tap) to 1 MB (3-min breath run), so
+-- One run document is roughly 0.5 MB (tap) to 1.3 MB (5-min breath run), so
 -- the server's max_allowed_packet (MySQL 8 default: 64 MB) is ample.
 
 -- Example insert, as the endpoint should do it. A duplicate-key error
@@ -45,9 +52,9 @@ CREATE TABLE IF NOT EXISTS game_runs (
 -- upload attempt → treat as success. Needs only the INSERT privilege.
 --
 -- INSERT INTO game_runs
---   (run_id, session_id, run_index, schema_version, game, variant,
+--   (run_id, session_id, subject_id, run_index, schema_version, game, variant,
 --    started_at, ended_at, duration_s, sheep_delivered, client_ip, data)
--- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+-- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 --
 -- (started_at/ended_at: the ISO strings from doc.time, converted to
 --  'YYYY-MM-DD HH:MM:SS.fff', on a connection that has run

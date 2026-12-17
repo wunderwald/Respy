@@ -3,6 +3,7 @@
 // device and uploads it to the data server (→ MySQL).
 
 import { submitRun } from './dataApi.js';
+import { getSubjectId } from '../subject.js';
 
 export const SCHEMA_VERSION = 1;
 
@@ -55,6 +56,7 @@ export function exportRun(runData, context = {}) {
     run_id: newId(),  // unique per run — the server dedupes retried uploads on it
     game,
     variant,
+    subject_id: getSubjectId(), // from ?subject=… in the page URL; null if missing
     session_id: SESSION_ID,
     run_index: runIndex,
     exported_at: new Date().toISOString(),

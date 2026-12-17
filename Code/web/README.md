@@ -23,6 +23,10 @@ npm run dev:river_tap     # River Crossing (Tap)      → /river_tap/
 | `<url>/river_tap/` | River Crossing (Tap) |
 | `<url>/api/runs.php` | Data endpoint |
 
+**Subject ID:** add `?subject=<ID>` to the URL, for example `<url>/river/?subject=P01`, or `<url>/?subject=P01` for the menu, which passes it on to both games. It's stored with every run (`subject_id`). The start screen shows it in the bottom-left corner, in red when it's missing.
+
+**Landscape only:** in portrait, the games are covered by a "Bitte dreh das Gerät" prompt. Android also locks landscape once the game is fullscreen. iOS doesn't let websites lock the orientation, so there the prompt is what enforces it.
+
 Each game is a folder with its own `index.html` (`river/index.html`, `river_tap/index.html`), so any web server serves it at that sub-URL. The usual Apache setup also redirects `<url>/river` (no trailing slash) to `<url>/river/`. The build uses relative paths, so the site works at a domain root or in a subfolder.
 
 `dev` and `preview` serve over **HTTPS** (self-signed cert via `@vitejs/plugin-basic-ssl`) and listen on the local network. Browsers only allow microphone access in a secure context — `http://localhost` qualifies, `http://<lan-ip>` does not — so a tablet must open the `https://<lan-ip>:<port>/` URL Vite prints, and accept the certificate warning once. If you serve `dist/` with some other static server, it needs HTTPS too.

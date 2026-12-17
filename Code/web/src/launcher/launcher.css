@@ -146,3 +146,13 @@ main {
 .upload-status p {
   margin: 0 0 10px;
 }
+
+.subject-status {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #9a6a80;
+}
+
+.subject-status-missing {
+  color: #b3261e;
+}

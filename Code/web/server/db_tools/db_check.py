@@ -43,6 +43,7 @@ def check_run(row, doc):
     summary = doc.get("summary") or {}
     time = doc.get("time") or {}
     for column, value in [("run_id", doc.get("run_id")), ("session_id", doc.get("session_id")),
+                          ("subject_id", doc.get("subject_id")),
                           ("game", doc.get("game")), ("variant", doc.get("variant")),
                           ("run_index", doc.get("run_index")), ("sheep_delivered", summary.get("sheep_delivered"))]:
         if row[column] != value:
@@ -53,6 +54,8 @@ def check_run(row, doc):
                 errors.append(f"column {column} {row[column]} differs from document {time[column]}")
         except (KeyError, TypeError, ValueError):
             errors.append(f"document time.{column} missing or not a valid time")
+    if not doc.get("subject_id"):
+        warnings.append("no subject ID (game opened without ?subject=…)")
     if doc.get("schema_version") != 1:
         warnings.append(f"schema_version {doc.get('schema_version')} (tools written for 1)")
 
@@ -164,11 +167,11 @@ def main():
     setup_logging(args.verbose)
 
     conn = connect(args.db_local)
-    ids = select_ids(conn, args.run_id, args.since, args.game, args.last)
+    ids = select_ids(conn, args.run_id, args.since, args.game, args.last, args.subject)
     print(f"\nChecking {len(ids)} run(s)\n")
     counts = {"OK": 0, "WARN": 0, "ERROR": 0}
     for row_id in ids:
-        [row] = query(conn, """SELECT id, run_id, session_id, run_index, game, variant, started_at, ended_at,
+        [row] = query(conn, """SELECT id, run_id, session_id, subject_id, run_index, game, variant, started_at, ended_at,
                                       duration_s, sheep_delivered FROM game_runs WHERE id = %s""", (row_id,))
         try:
             doc = load_doc(conn, row_id)
@@ -179,7 +182,8 @@ def main():
         counts[status] += 1
         if status == "OK" and args.quiet:
             continue
-        print(f"{status:5}  id {row['id']:<5} {row['variant'] or '?':6} {local_time(row['started_at'])}  {row['run_id']}")
+        print(f"{status:5}  id {row['id']:<5} {row['variant'] or '?':6} {local_time(row['started_at'])}  "
+              f"subject {row['subject_id'] or '-':10} {row['run_id']}")
         for msg in errors:
             print(f"         ERROR  {msg}")
         for msg in warnings:

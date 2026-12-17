@@ -66,7 +66,7 @@ def make_test_run(variant, seconds):
     doc = {
         "schema_version": 1, "run_id": str(uuid.uuid4()),
         "game": "trainingGame" if variant == "breath" else "trainingGameControl", "variant": variant,
-        "session_id": str(uuid.uuid4()), "run_index": 1, "exported_at": iso(end),
+        "subject_id": TEST_AGENT, "session_id": str(uuid.uuid4()), "run_index": 1, "exported_at": iso(end),
         "time": {"started_at": iso(start), "ended_at": iso(end), "started_at_epoch_ms": start.timestamp() * 1000,
                  "duration_s": seconds, "timezone": "Europe/Vienna", "utc_offset_min": 60},
         "device": {"user_agent": TEST_AGENT},
@@ -97,7 +97,7 @@ def main():
     parser = argparse.ArgumentParser(description="End-to-end test of the live data endpoint and the database.")
     parser.add_argument("--url", default=ENDPOINT_URL, help="endpoint URL, e.g. https://<site>/api/runs.php")
     parser.add_argument("--variant", choices=["breath", "tap"], default="breath", help="kind of test run (default: breath)")
-    parser.add_argument("--seconds", type=int, default=180, help="length of the test run; 180 = full size, ~1 MB (default)")
+    parser.add_argument("--seconds", type=int, default=300, help="length of the test run; 300 = full size, ~1.3 MB (default)")
     parser.add_argument("--keep", action="store_true", help="don't delete the test row at the end")
     parser.add_argument("--db_local", "--db-local", default=DB_LOCAL, help=f"login file (default: {DB_LOCAL})")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -129,15 +129,17 @@ def main():
 
     conn = connect(args.db_local)
     try:
-        rows = query(conn, """SELECT id, game, variant, started_at, duration_s, sheep_delivered, data
+        rows = query(conn, """SELECT id, subject_id, game, variant, started_at, duration_s, sheep_delivered, data
                               FROM game_runs WHERE run_id = %s""", (doc["run_id"],))
         if step(len(rows) == 1, f"database has {len(rows)} row(s) for the run"):
             row = rows[0]
             step(json.loads(row["data"]) == doc, "stored document is identical to the one sent")
             expected = datetime.fromisoformat(doc["time"]["started_at"].replace("Z", "+00:00")).replace(tzinfo=None)
             step(row["started_at"] == expected, f"started_at column {row['started_at']} = sent time (UTC)")
-            step((row["game"], row["variant"], row["sheep_delivered"]) == (doc["game"], doc["variant"], 1),
-                 f"columns game/variant/sheep_delivered = {row['game']}/{row['variant']}/{row['sheep_delivered']}")
+            step((row["subject_id"], row["game"], row["variant"], row["sheep_delivered"])
+                 == (doc["subject_id"], doc["game"], doc["variant"], 1),
+                 f"columns subject_id/game/variant/sheep_delivered = "
+                 f"{row['subject_id']}/{row['game']}/{row['variant']}/{row['sheep_delivered']}")
 
         status, text = http(args.url, doc)
         step(status == 200 and '"duplicate"' in text, f"POST same run again -> {status} {text[:80]}")

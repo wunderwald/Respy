@@ -6,7 +6,7 @@ export { STATE } from '../shared/riverCrossing/riverCrossingVisuals.js';
 
 export const CONFIG = {
   // ── Timing ──────────────────────────────────────────────────────────────────
-  GAME_DURATION_SECS: 180,   // 3 minutes
+  GAME_DURATION_SECS: 300,   // 5 minutes
 
   // ── Tap detection ────────────────────────────────────────────────────────────
   // "Pushing" is true whenever at least TAP_COUNT_THRESHOLD taps have landed
@@ -25,6 +25,15 @@ export const CONFIG = {
   CURRENT_SPEED_FACTOR: 0.8,
   BOAT_ACCEL_TAU_SECS: 0.15,
   BOAT_COAST_TAU_SECS: 0.9,
+
+  // ── Breathing-guide sun ────────────────────────────────────────────────────
+  // The sun in the sky shows the breathing rhythm while playing (as in the
+  // calibration): it shrinks while breathing out, grows while breathing in,
+  // starting with breathing out when the run starts. Rhythm: SUN_GUIDE_BPM.
+  // Off in this control version: a breathing cue here would make the control
+  // condition a paced-breathing intervention too. On → same sun as the breath game.
+  SUN_BREATH_GUIDE: false,
+  SUN_GUIDE_BPM: 10,
 
   // ── Background ──────────────────────────────────────────────────────────────
   CLOUD_COUNT: 5,

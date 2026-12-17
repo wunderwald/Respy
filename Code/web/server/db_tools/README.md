@@ -27,6 +27,7 @@ python db_roundtrip.py --url https://<site>/api/runs.php   # end-to-end test of 
 |---|---|
 | `--since 2026-12-17` | only runs started at or after this time (UTC; a date or `'2026-12-17 08:00'`) |
 | `--game breath` | only one game: `breath`, `tap`, `trainingGame` or `trainingGameControl` |
+| `--subject P01` | only runs of this subject ID |
 | `--last 10` | only the 10 most recent runs |
 | `--run_id <id> [<id> …]` | only these runs |
 | `-v` | more output |
@@ -48,6 +49,7 @@ python db_roundtrip.py --url https://<site>/api/runs.php   # end-to-end test of 
 - There's a gap of more than 0.5 s in the time series (for example the tablet went to sleep, or the tab was hidden).
 - No exhales or pushes at all, or no taps in a tap run.
 - The calibration range is inverted, or the calibration was continued despite a warning ("Trotzdem weiter").
+- There's no subject ID (the game was opened without `?subject=…`).
 - It's a test run.
 
 ## Export layout
@@ -71,8 +73,9 @@ already have a folder are skipped, so re-running exports only new runs. Use
 
 1. Checks that the endpoint answers a plain browser request with "POST only".
 2. Checks that `api/config.php` doesn't reveal the password.
-3. Uploads a realistic test run: by default a full-size 3-minute breath run
-   (about 0.8 MB), so upload size limits get tested too.
+3. Uploads a realistic test run: by default a full-size 5-minute breath run
+   (about 1.3 MB), so upload size limits get tested too. Its subject ID is
+   `DB-ROUNDTRIP-TEST`.
 4. Reads the run back from the database and compares it with what was sent.
 5. Uploads the same run again, and checks it's recognised as a duplicate
    rather than stored twice.

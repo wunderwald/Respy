@@ -3,6 +3,7 @@ import {
   micSupport, micSupportMessage, queryMicPermission, requestMicPermission,
 } from '../shared/mic/micPermission.js';
 import { onUploadStatus, flushPending, startAutoFlush } from '../shared/recording/dataApi.js';
+import { getSubjectId, SUBJECT_PARAM } from '../shared/subject.js';
 import './launcher.css';
 
 // Direct navigation to each game's own standalone HTML entry — the web
@@ -133,6 +134,17 @@ function UploadStatus() {
   );
 }
 
+// The subject ID the games will store with each run, from ?subject=… in
+// this page's URL (passed on to the game links).
+function SubjectStatus() {
+  const id = getSubjectId();
+  return id
+    ? <p className="subject-status">Proband*in: <strong>{id}</strong></p>
+    : <p className="subject-status subject-status-missing">
+        Keine Probanden-ID – Seite mit <code>?{SUBJECT_PARAM}=…</code> öffnen
+      </p>;
+}
+
 export function Launcher() {
   const { mic, errorMsg, request } = useMicPermissionGate();
   const micReady = mic === 'granted';
@@ -141,6 +153,7 @@ export function Launcher() {
     <div className="launcher-page">
       <div className="launcher-box">
         <h1>Respy-Spiele</h1>
+        <SubjectStatus />
         <MicStatus mic={mic} errorMsg={errorMsg} onRequest={request} />
         <main>
           {GAMES.map((g) => (g.needsMic && !micReady ? (
@@ -148,7 +161,8 @@ export function Launcher() {
               {g.label}
             </span>
           ) : (
-            <a key={g.href} className="card" href={g.href}>{g.label}</a>
+            // pass ?subject=… (and any other parameters) on to the game
+            <a key={g.href} className="card" href={g.href + window.location.search}>{g.label}</a>
           )))}
         </main>
         <UploadStatus />

@@ -72,7 +72,7 @@ def main():
     setup_logging(args.verbose)
 
     conn = connect(args.db_local)
-    ids = select_ids(conn, args.run_id, args.since, args.game, args.last)
+    ids = select_ids(conn, args.run_id, args.since, args.game, args.last, args.subject)
     args.output.mkdir(parents=True, exist_ok=True)
     log.info("Exporting %d run(s) to %s", len(ids), args.output.resolve())
 
@@ -81,9 +81,11 @@ def main():
         [row] = query(conn, "SELECT id, run_id, started_at FROM game_runs WHERE id = %s", (row_id,))
         started = local_time(row["started_at"]).replace(" ", "_").replace(":", "-")
         doc = load_doc(conn, row_id)
-        folder = args.output / f"{started}_{doc.get('variant')}_{row['run_id'][:8]}"
+        subject = "".join(c if c.isalnum() or c in "-_" else "_" for c in (doc.get("subject_id") or "nosubject"))
+        folder = args.output / f"{subject}_{started}_{doc.get('variant')}_{row['run_id'][:8]}"
         summary = doc.get("summary") or {}
         index.append({"folder": folder.name, "id": row["id"], "run_id": row["run_id"],
+                      "subject_id": doc.get("subject_id"),
                       "session_id": doc.get("session_id"), "run_index": doc.get("run_index"),
                       "game": doc.get("game"), "variant": doc.get("variant"),
                       "started_vienna": local_time(row["started_at"]),
