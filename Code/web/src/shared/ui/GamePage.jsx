@@ -9,7 +9,7 @@ import { MicCalibration } from '../calibration/MicCalibration.jsx';
 import { enterFullscreen } from './fullscreen.js';
 import { createRunTracker } from '../recording/runTracker.js';
 import { startAutoFlush } from '../recording/dataApi.js';
-import { RotatePrompt, SubjectBadge, MenuLink } from './GameOverlays.jsx';
+import { RotatePrompt, SubjectBadge } from './GameOverlays.jsx';
 import './gamePage.css';
 
 export function GamePage({ GameClass }) {
@@ -84,7 +84,6 @@ export function GamePage({ GameClass }) {
       />
       {calibrating && <MicCalibration mic={mic} onDone={handleCalibrationDone} />}
       <SubjectBadge visible={tappable} />
-      <MenuLink visible={tappable} />
       <RotatePrompt />
     </div>
   );

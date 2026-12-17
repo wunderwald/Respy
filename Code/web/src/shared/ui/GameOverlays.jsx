@@ -2,8 +2,6 @@
 //  - RotatePrompt: covers the page while the screen is in portrait, asking to
 //    turn the device. CSS-only (media query), so it reacts instantly to a
 //    rotation; it also swallows taps, so a run can't be started in portrait.
-//  - MenuLink: back to the menu, only when opened as a home-screen web app
-//    (no browser back button there), only on the start/game-over screens.
 //  - SubjectBadge: the subject ID from ?subject=… in a corner of the start
 //    and game-over screens, in red when it's missing — so the experimenter
 //    notices before a run is recorded without an ID.
@@ -18,16 +16,6 @@ export function RotatePrompt() {
       <p className="rotate-prompt-sub">Das Spiel funktioniert nur im Querformat.</p>
     </div>
   );
-}
-
-// Opened from the home screen ("Zum Home-Bildschirm"): no browser bars.
-const STANDALONE = window.matchMedia?.('(display-mode: standalone)').matches
-  || window.navigator.standalone === true;
-
-export function MenuLink({ visible }) {
-  if (!visible || !STANDALONE) return null;
-  // keeps ?subject=… for the menu (and from there the next game)
-  return <a className="menu-link" href={'../' + window.location.search}>‹ Menü</a>;
 }
 
 export function SubjectBadge({ visible }) {

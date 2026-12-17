@@ -1070,8 +1070,8 @@ export class RiverCrossingRenderer {
     ctx.quadraticCurveTo(0, 12 - bob * 0.6, 24, 10.5 - bob * 0.6);
     ctx.stroke();
 
-    // sailor standing on the deck at the stern, holding the sail's rope
-    this.#drawSailor(ctx, -15, -3, sailAnim, t, LX, { x: -2 + bulge * 0.45, y: -14 });
+    // sailor standing on the deck at the stern
+    this.#drawSailor(ctx, -15, -3, sailAnim, t, LX);
 
     // cargo sheep
     // (at the bow, looking where the boat is going)
@@ -1082,10 +1082,9 @@ export class RiverCrossingRenderer {
 
   // The sailor (boat coordinates, facing the bow = +x, feet at (x, y) on
   // the deck): round head with a knitted cap, striped shirt, navy trousers.
-  // Holds the sheet (rope) to the sail at `rope` (boat coordinates). While
-  // the sail is blown full (sailAnim → 1) both arms go up and the smile
-  // opens — cheering. lx: light direction (see ballGradient).
-  #drawSailor(ctx, x, y, sailAnim, t, lx, rope) {
+  // While the sail is blown full (sailAnim → 1) both arms go up and the
+  // smile opens — cheering. lx: light direction (see ballGradient).
+  #drawSailor(ctx, x, y, sailAnim, t, lx) {
     const a = easeInOut(Math.max(0, Math.min(1, sailAnim)));
     ctx.save();
     ctx.translate(x, y);
@@ -1125,28 +1124,21 @@ export class RiverCrossingRenderer {
     body();
     ctx.stroke();
 
-    // arms: at rest the front hand holds the rope and the back arm hangs
-    // loosely; with a full sail both go up, wiggling with joy
+    // arms: at rest the front arm reaches towards the mast and the back arm
+    // hangs loosely; with a full sail both go up, wiggling with joy
     const joy = a * Math.sin(t * 9) * 1.2;
-    const ropeHand = [lerp(6.5, 5.2, a) + joy * 0.3, lerp(-9, -18.5, a) + joy];
+    const frontHand = [lerp(6.5, 5.2, a) + joy * 0.3, lerp(-9, -18.5, a) + joy];
     const backHand = [lerp(-5.5, -5.4, a) - joy * 0.3, lerp(-3, -18.5, a) - joy];
     ctx.strokeStyle = '#7fb3e6';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(2.5, -8);  ctx.quadraticCurveTo(lerp(5, 4.5, a), lerp(-8, -12, a), ropeHand[0], ropeHand[1]);
+    ctx.moveTo(2.5, -8);  ctx.quadraticCurveTo(lerp(5, 4.5, a), lerp(-8, -12, a), frontHand[0], frontHand[1]);
     ctx.moveTo(-2.5, -8); ctx.quadraticCurveTo(lerp(-4.5, -4.5, a), lerp(-6, -12, a), backHand[0], backHand[1]);
-    ctx.stroke();
-    // the rope from the hand to the sail
-    ctx.strokeStyle = 'rgba(122,82,51,0.9)';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.moveTo(ropeHand[0], ropeHand[1]);
-    ctx.lineTo(rope.x - x, rope.y - y + 5.5);
     ctx.stroke();
     ctx.fillStyle = '#ffd9b8';
     ctx.strokeStyle = COLORS.ink;
     ctx.lineWidth = 0.8;
-    for (const [hx, hy] of [ropeHand, backHand]) {
+    for (const [hx, hy] of [frontHand, backHand]) {
       ctx.beginPath(); ctx.arc(hx, hy, 1.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
