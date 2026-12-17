@@ -75,7 +75,7 @@ src/
   shared/
     signal/          GaussianSmoother, RollingMean
     mic/              useMicBreathSignal hook + the AudioWorklet envelope processor
-    calibration/      MicCalibration — the "breathe with the sun" calibration flow (intro + 3-2-1, then breaths)
+    calibration/      MicCalibration — the "breathe with the sun" calibration flow (3-2-1 with instructions, then breaths)
     riverCrossing/    shared scene renderer + visual config (river/bank/sheep/boat/trees)
     ui/               GamePage (mic games) / TapGamePage (tap games) — shared page shells
     recording/        run recording, upload queue, upload to api/runs.php

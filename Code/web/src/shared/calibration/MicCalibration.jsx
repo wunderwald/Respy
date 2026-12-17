@@ -14,8 +14,7 @@ import { drawSun } from '../riverCrossing/sun.js';
 import './calibration.css';
 
 const SEGMENTS = [
-  { type: 'intro', dur: C.INTRO_MS },
-  // 3-2-1 before the first breath in, one segment per number
+  // 3-2-1 before the first breath in (starts right away), one segment per number
   ...Array.from({ length: C.COUNTDOWN_S }, (_, i) => ({ type: 'countdown', n: C.COUNTDOWN_S - i, dur: 1000 })),
   ...Array.from({ length: C.CYCLES }, (_, cycle) => [
     { type: 'in',  cycle, dur: C.INHALE_MS },
@@ -24,12 +23,12 @@ const SEGMENTS = [
 ];
 
 const TEXT = {
-  // also shown during the countdown, so the instructions stay up until the first breath
-  intro: { title: 'Lass uns mit der Sonne atmen!',
-           sub: 'Atme durch die Nase ein und durch den Mund aus' },
+  // the instructions, up during the whole countdown
+  countdown: { title: 'Lass uns mit der Sonne atmen!',
+               sub: 'Atme durch die Nase ein und durch den Mund aus' },
   in:    { title: 'Atme ein…',
            sub: 'langsam durch die Nase' },
-  out:   { title: '…und atme aus',
+  out:   { title: '…und puste kräftig aus',
            sub: 'durch den Mund, in Richtung Mikrofon' },
 };
 
@@ -106,7 +105,7 @@ function calibrationDetails(samples, { attempts, warnings, continuedAnyway }) {
 function sunRadiusFrac(seg, p, now) {
   if (seg.type === 'in')  return lerp(C.SUN_MIN_R, C.SUN_MAX_R, easeInOut(p));
   if (seg.type === 'out') return lerp(C.SUN_MAX_R, C.SUN_MIN_R, easeInOut(p));
-  // intro and countdown: resting small, with a gentle "alive" pulse
+  // countdown: resting small, with a gentle "alive" pulse
   return C.SUN_MIN_R * (1 + 0.04 * Math.sin(now / 400));
 }
 
@@ -267,12 +266,12 @@ export function MicCalibration({ mic, onDone }) {
   }
 
   const seg = SEGMENTS[segIndex];
-  const text = TEXT[seg.type === 'countdown' ? 'intro' : seg.type];
+  const text = TEXT[seg.type];
 
   return (
     <div className="calibration-screen">
       {/* key: re-mount on phase change so the fade-in animation replays —
-          not between intro and countdown, which show the same text */}
+          not between the countdown numbers, which show the same text */}
       <div className="calibration-text" key={seg.type === 'countdown' ? 0 : segIndex}>
         <p className="calibration-title">{text.title}</p>
         <p className="calibration-sub">{text.sub}</p>
