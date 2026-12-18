@@ -3,7 +3,7 @@ import { StreamManager } from './modules/stream/stream.js';
 import { EYELINK_OFFLINE, EYELINK_UNAVAILABLE_STATES, EYELINK_SETUP_STATES }
   from './modules/stream/eyelinkControl.js';
 import { CONFIG }        from './modules/ibreath/config.js';
-import { CONFIG as BG }  from './modules/bioGame/bioGame_config.js';
+import { CONFIG as BG, sessionDir as bgSessionDir } from './modules/bioGame/bioGame_config.js';
 import { CONFIG as BTG } from './modules/beltTrainingGame/beltTrainingGame_config.js';
 import { CONFIG as BL }  from './modules/baseline/baseline_config.js';
 import { CONFIG as ST }  from './modules/stressor/stressor_config.js';
@@ -843,8 +843,10 @@ if (frontend === 'ibreath') {
 
   const bgStatusEl   = document.getElementById('bg-status');
   const bgSubjectEl  = document.getElementById('bg-subject');
+  // Data is kept per subject and task (sessionDir), so the "already exists"
+  // warning is about the selected task only — re-checked when it changes.
   const bgSubjectCheck = attachSubjectCheck(bgSubjectEl, document.getElementById('bg-start-btn'),
-    (code) => `${BG.DATA_DIR}/${code}/eventData.csv`);
+    (code) => `${bgSessionDir(code, document.getElementById('bg-group').value)}/eventData.csv`);
   const bgGroupEl    = document.getElementById('bg-group');
   const bgNatBpmEl   = document.getElementById('bg-natural-bpm');
   const bgBpmSrcEl   = document.getElementById('bg-bpm-source');
@@ -1007,7 +1009,10 @@ if (frontend === 'ibreath') {
     bgNatBpmWrapEl.style.display = usesNaturalBpm() ? '' : 'none';
     bgApplyStart();
   };
-  bgGroupEl.addEventListener('change', showNaturalBpm);
+  bgGroupEl.addEventListener('change', () => {
+    showNaturalBpm();
+    bgSubjectCheck.refresh();
+  });
   showNaturalBpm();
 
   bgBpmProfileEl.addEventListener('change', () => {

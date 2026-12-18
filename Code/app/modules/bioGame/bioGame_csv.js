@@ -1,6 +1,6 @@
 // CSV output for the bioGame experiment.
 //
-// File types written to CONFIG.DATA_DIR/<subjectCode>/:
+// File types written to CONFIG.DATA_DIR/<subjectCode>/<group>/ (sessionDir in bioGame_config.js):
 //   eventData.csv          — one row per event (session info, state changes, collects, misses)
 //   frameData_block<N>.csv — one row per simulation frame (CONFIG.SIM_FPS) of block N
 //   postCalibration.csv    — optional post-calibration: one row per breath sample
@@ -13,7 +13,7 @@
 // means it was changed mid-session. Block/trial numbers are 1-based; rows
 // that belong to the whole session leave that column empty.
 
-import { CONFIG } from './bioGame_config.js';
+import { CONFIG, sessionDir } from './bioGame_config.js';
 
 export class BioGameCSV {
   #subjectCode;
@@ -162,7 +162,7 @@ export class BioGameCSV {
   }
 
   get #postCalPath() {
-    return `${CONFIG.DATA_DIR}/${this.#subjectCode}/postCalibration.csv`;
+    return `${sessionDir(this.#subjectCode, this.#group)}/postCalibration.csv`;
   }
 
   #eventRow(blockIndex, event, value1, value2) {
@@ -170,11 +170,11 @@ export class BioGameCSV {
   }
 
   get #eventPath() {
-    return `${CONFIG.DATA_DIR}/${this.#subjectCode}/eventData.csv`;
+    return `${sessionDir(this.#subjectCode, this.#group)}/eventData.csv`;
   }
 
   #framePath(blockIndex) {
-    return `${CONFIG.DATA_DIR}/${this.#subjectCode}/frameData_block${blockIndex}.csv`;
+    return `${sessionDir(this.#subjectCode, this.#group)}/frameData_block${blockIndex}.csv`;
   }
 
   #warn(msg) {
