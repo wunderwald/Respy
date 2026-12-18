@@ -12,7 +12,7 @@
  *           → POST_RECORDING (same length as the pre-recording)]   (post-recording on)
  *        → DONE
  *
- * Data (CONFIG.DATA_DIR/<subject>/):
+ * Data (the session's folder: CONFIG.DATA_DIR/<subject>/<start time>/ — see ../sessionPaths.js):
  *   recording.csv — every breath sample from Start to the end: timestamp, phase, value
  *                   (appended every FLUSH_INTERVAL_MS; flushed synchronously if
  *                   the window closes)
@@ -27,6 +27,7 @@
  */
 
 import { MarkerStream } from '../stream/markerStream.js';
+import { sessionDir, sessionStamp } from '../sessionPaths.js';
 import { CONFIG, STATE } from './stressor_config.js';
 import { TEXTS } from './stressor_texts.js';
 import { StressorRenderer } from './stressor_renderer.js';
@@ -230,9 +231,11 @@ export default class Stressor {
   // Main handles file IPC in order with synchronous fs calls, so headers
   // written here always land before later appends.
 
-  get #dir() { return `${CONFIG.DATA_DIR}/${this.#subjectCode}`; }
+  // This session's folder, named after its start time (set by #initCSV).
+  #dir = null;
 
   #initCSV() {
+    this.#dir = sessionDir(CONFIG.DATA_DIR, this.#subjectCode, sessionStamp());
     if (!window.api) return;
     const settings = [
       ['pre_recording_secs', this.#preSecs],

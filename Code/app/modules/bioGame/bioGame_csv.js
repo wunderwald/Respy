@@ -1,6 +1,7 @@
 // CSV output for the bioGame experiment.
 //
-// File types written to CONFIG.DATA_DIR/<subjectCode>/<group>/ (sessionDir in bioGame_config.js):
+// File types written to the session's folder, CONFIG.DATA_DIR/<subject>/<start time>/<group>/
+// (sessionDir in ../sessionPaths.js — the start time is when this object is made, at Start):
 //   eventData.csv          — one row per event (session info, state changes, collects, misses)
 //   frameData_block<N>.csv — one row per simulation frame (CONFIG.SIM_FPS) of block N
 //   postCalibration.csv    — optional post-calibration: one row per breath sample
@@ -13,7 +14,8 @@
 // means it was changed mid-session. Block/trial numbers are 1-based; rows
 // that belong to the whole session leave that column empty.
 
-import { CONFIG, sessionDir } from './bioGame_config.js';
+import { CONFIG } from './bioGame_config.js';
+import { sessionDir, sessionStamp } from '../sessionPaths.js';
 
 export class BioGameCSV {
   #subjectCode;
@@ -21,6 +23,7 @@ export class BioGameCSV {
   #scene;
   #settings;
   #onWarn;
+  #dir;              // this session's folder
 
   #frameBuffer       = [];
   #postCalBuffer     = [];
@@ -38,7 +41,11 @@ export class BioGameCSV {
     this.#scene       = scene;
     this.#settings    = settings;
     this.#onWarn      = onWarn;
+    this.#dir         = sessionDir(CONFIG.DATA_DIR, subjectCode, sessionStamp(), group);
   }
+
+  /** This session's output folder. */
+  get dir() { return this.#dir; }
 
   async init() {
     if (!window.api) {
@@ -162,7 +169,7 @@ export class BioGameCSV {
   }
 
   get #postCalPath() {
-    return `${sessionDir(this.#subjectCode, this.#group)}/postCalibration.csv`;
+    return `${this.#dir}/postCalibration.csv`;
   }
 
   #eventRow(blockIndex, event, value1, value2) {
@@ -170,11 +177,11 @@ export class BioGameCSV {
   }
 
   get #eventPath() {
-    return `${sessionDir(this.#subjectCode, this.#group)}/eventData.csv`;
+    return `${this.#dir}/eventData.csv`;
   }
 
   #framePath(blockIndex) {
-    return `${sessionDir(this.#subjectCode, this.#group)}/frameData_block${blockIndex}.csv`;
+    return `${this.#dir}/frameData_block${blockIndex}.csv`;
   }
 
   #warn(msg) {

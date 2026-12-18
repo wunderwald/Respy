@@ -159,11 +159,3 @@ export const STATE = {
 // it is recorded as such in the data.
 export const SLOW_BPM_GROUPS = ['slow', 'regulation'];
 
-// A session's output folder: one per subject and task, so the same subject
-// code can run every task (and match its baseline files) without one task's
-// files overwriting another's — `<DATA_DIR>/<subject>/<group>/`, e.g.
-// output_data/bio_game/a003/natural/. Used by the CSV writer and by the
-// experimenter's "data already exists" check.
-export function sessionDir(subjectCode, group) {
-  return `${CONFIG.DATA_DIR}/${subjectCode}/${group}`;
-}

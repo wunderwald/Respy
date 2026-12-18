@@ -229,7 +229,8 @@
   height: 100%;
 }
 /* Subject field + hint underneath (experimenter window, all frontends):
-   invalid code (red) or "data already exists" (amber). */
+   invalid code (red), the same task already run for this code (amber), or
+   other earlier sessions of this code (info, muted). */
 .subject-field {
   display: inline-flex;
   flex-direction: column;
@@ -244,3 +245,4 @@
 .subject-hint:empty { display: none; }
 .subject-hint[data-kind="warning"] { color: #e0a838; }
 .subject-hint[data-kind="error"]   { color: #e09898; }
+.subject-hint[data-kind="info"]    { opacity: 0.6; }

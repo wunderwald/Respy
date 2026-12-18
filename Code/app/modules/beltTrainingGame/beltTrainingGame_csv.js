@@ -1,6 +1,7 @@
 // CSV output for the Belt Training Game.
 //
-// Two file types written to CONFIG.DATA_DIR/<subjectCode>/:
+// Two file types written to the session's folder, CONFIG.DATA_DIR/<subject>/<start time>/
+// (sessionDir in ../sessionPaths.js — the start time is when this object is made, at Start):
 //   eventData.csv          — one row per event (session info, phase transitions, target enter/leave)
 //   frameData_trial<N>.csv  — one row per drawn animation frame of trial N
 //
@@ -13,12 +14,14 @@
 // that belong to the whole session leave that column empty.
 
 import { CONFIG } from './beltTrainingGame_config.js';
+import { sessionDir, sessionStamp } from '../sessionPaths.js';
 
 export class BeltTrainingGameCSV {
   #subjectCode;
   #scene;
   #settings;
   #onWarn;
+  #dir;              // this session's folder
 
   #frameBuffer       = [];
   #currentTrialIndex = 0;
@@ -33,6 +36,7 @@ export class BeltTrainingGameCSV {
     this.#scene       = scene;
     this.#settings    = settings;
     this.#onWarn      = onWarn;
+    this.#dir         = sessionDir(CONFIG.DATA_DIR, subjectCode, sessionStamp());
   }
 
   async init() {
@@ -122,11 +126,11 @@ export class BeltTrainingGameCSV {
   }
 
   get #eventPath() {
-    return `${CONFIG.DATA_DIR}/${this.#subjectCode}/eventData.csv`;
+    return `${this.#dir}/eventData.csv`;
   }
 
   #framePath(trialIndex) {
-    return `${CONFIG.DATA_DIR}/${this.#subjectCode}/frameData_trial${trialIndex}.csv`;
+    return `${this.#dir}/frameData_trial${trialIndex}.csv`;
   }
 
   #warn(msg) {

@@ -22,7 +22,7 @@ Two windows open:
 
 | Control | What it does |
 |---|---|
-| **Subject** | Subject code written to the CSV filename. Locked once calibration begins. Only letters, digits, `-` and `_` (empty = `TEST`); anything else shows a red hint under the field and disables Start. If data for this code already exists, an amber hint warns that Start will overwrite it (Start stays enabled). |
+| **Subject** | Subject code — the folder the data goes into. Locked once calibration begins. Only letters, digits, `-` and `_` (empty = `TEST`); anything else shows a red hint under the field and disables Start. Earlier sessions of this code show as a hint under the field: amber if the same task (iBreath or iBeat, from the **signal type**) was already run for it (usually a rerun or a mistyped code), muted otherwise. Start stays enabled — every session gets a folder of its own (see [Data output](#data-output)), so nothing is overwritten and a code can be reused. Re-checked when the signal type changes. |
 | **Cal secs** | Calibration recording duration (default 10 s). |
 | **Trials** | Number of trials in the session (default `MAX_NUM_TRIALS`, 30). Filled in when the loaded preset defines `numTrials`, but stays editable — the value in the field at Start is used (whole number ≥ 1). Locked once calibration begins. A warning appears next to it if the number isn't a multiple of 4: left/right and pufferfish/starfish are balanced in blocks of 4, so other counts aren't exactly balanced (the session still runs). |
 | **Trial secs** | How long each trial shows the fish, in seconds (default `TRIAL_DURATION_SECS`, 10). The response window (**Response secs**) comes on top. Filled in when the loaded preset defines `trialDurationSecs`, but stays editable (whole number ≥ 1). Locked once calibration begins; recorded in `trialData.csv` (`trialDurationSecs`). |
@@ -202,7 +202,7 @@ Flags in [app/modules/ibreath/config.js](./modules/ibreath/config.js):
 
 ## Data output
 
-Saved to `iBreathData/<SUBJECT_CODE>/` (or your chosen data dir).
+Saved to `output_data/ibreath/<SUBJECT_CODE>/<start time>/<ibreath|ibeat>/` — one folder per session, named after the time Start was pressed (local time, `YYYY-MM-DD_HH-MM-SS`), with the task as a sub-folder: `ibeat` for the **Peaks only** signal type, `ibreath` otherwise. E.g. `output_data/ibreath/a003/2026-12-18_15-10-40/ibeat/`. Nothing is ever overwritten; the layout is shared by all tasks ([sessionPaths.js](../modules/sessionPaths.js)). Sessions recorded before this layout are directly in `output_data/ibreath/<SUBJECT_CODE>/`.
 
 ### Trial data — `trialData.csv`
 

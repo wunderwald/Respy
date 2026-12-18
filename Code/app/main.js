@@ -196,6 +196,26 @@ ipcMain.handle("file-exists", (_event, filePath) => {
 });
 
 /**
+ * list-dir
+ * Lists a directory's entries (read-only), e.g. a subject's session folders.
+ * A missing directory is not an error: it lists as empty.
+ * Returns { ok: true, entries: [{ name, isDir }] } or { ok: false, error: string }.
+ */
+ipcMain.handle("list-dir", (_event, dirPath) => {
+  try {
+    const resolved = path.isAbsolute(dirPath)
+      ? dirPath
+      : path.join(__dirname, dirPath);
+    if (!fs.existsSync(resolved)) return { ok: true, entries: [] };
+    const entries = fs.readdirSync(resolved, { withFileTypes: true })
+      .map((e) => ({ name: e.name, isDir: e.isDirectory() }));
+    return { ok: true, entries };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+/**
  * pick-directory
  * Opens a native folder-picker dialog.
  * Returns the selected path string, or null if cancelled.

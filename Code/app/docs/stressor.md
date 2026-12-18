@@ -42,7 +42,7 @@ Or select **Stressor** on the start screen (`npm start`).
 
 | Control | What it does |
 |---|---|
-| **Subject** | Subject code (letters, digits, `-`, `_`; empty = `TEST`). Amber hint if data for it exists (Start overwrites it). Locked at Start. |
+| **Subject** | Subject code (letters, digits, `-`, `_`; empty = `TEST`). Earlier sessions of this code show as an amber hint; Start stays enabled — every session gets a folder of its own, so nothing is overwritten. Locked at Start. |
 | **pre-recording secs** | Length of the pre-recording (default `PRE_RECORDING_SECS`, 30). Whole number ≥ 1. |
 | **countdown secs** | Length of the task countdown (default `TASK_SECS`, 300). Whole number ≥ 1. |
 | **post-recording** | Off by default. On: after the countdown, „Die Zeit ist um! Sitz ruhig …" (Space/Next), then a recording as long as the pre-recording. |
@@ -58,7 +58,7 @@ Defaults: [stressor_config.js](../modules/stressor/stressor_config.js).
 
 ## Data output
 
-Saved to `output_data/stressor/<SUBJECT_CODE>/`.
+Saved to `output_data/stressor/<SUBJECT_CODE>/<start time>/` — one folder per session, named after the time Start was pressed (local time, `YYYY-MM-DD_HH-MM-SS`), so nothing is ever overwritten (layout shared by all tasks: [sessionPaths.js](../modules/sessionPaths.js)). Sessions recorded before this layout are directly in `output_data/stressor/<SUBJECT_CODE>/`.
 
 ### `recording.csv`
 

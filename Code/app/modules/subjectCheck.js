@@ -3,8 +3,11 @@
 // Wraps a subject input with a hint line underneath:
 //   - invalid code (anything but letters, digits, - and _) → error, Start
 //     disabled: the code goes into file names and CSV columns.
-//   - data for this code already exists (existingPath(code) is on disk) →
-//     warning only; Start stays enabled and would overwrite it.
+//   - earlier sessions of this code (describeExisting(code), e.g.
+//     describeSessions in sessionPaths.js) → a hint, amber or muted; Start
+//     stays enabled — every session gets a folder of its own, so nothing is
+//     overwritten. Call refresh() when something the hint depends on changes
+//     (e.g. the selected sub-task).
 // An empty field means 'TEST', as in every Start handler.
 // Returns { code, isValid, setStartEnabled, refresh, lock }: the frontend's
 // state handler must call setStartEnabled() instead of setting
@@ -12,7 +15,8 @@
 
 export const SUBJECT_RE = /^[A-Za-z0-9_-]+$/;
 
-export function attachSubjectCheck(inputEl, startBtn, existingPath) {
+// describeExisting: async (code) => ({ text, kind: 'warning' | 'info' }) | null
+export function attachSubjectCheck(inputEl, startBtn, describeExisting) {
   const wrap = document.createElement('span');
   wrap.className = 'subject-field';
   inputEl.replaceWith(wrap);
@@ -34,10 +38,9 @@ export function attachSubjectCheck(inputEl, startBtn, existingPath) {
     if (locked) return show('', '');
     if (!isValid()) return show('⚠ only letters, digits, - and _', 'error');
     show('', '');
-    const path = existingPath(code());
-    const res  = path ? await window.api.fileExists(path).catch(() => null) : null;
+    const hint = await Promise.resolve(describeExisting?.(code())).catch(() => null);
     if (mySeq !== seq || locked) return;   // a newer check (or Start) superseded this one
-    if (res?.ok && res.exists) show(`⚠ data for ${code()} already exists — Start will overwrite it`, 'warning');
+    if (hint) show(hint.text, hint.kind);
   }
 
   inputEl.addEventListener('input', refresh);

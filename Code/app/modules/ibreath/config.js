@@ -139,3 +139,9 @@ export const STATE = {
   EYETRACK_CAL: 'eyetrack_cal',  // eye tracker recalibration in progress
   DONE: 'done',
 };
+
+// The session's sub-task folder (see ../sessionPaths.js): 'ibeat' for the
+// peaks-only (heartbeat) signal, 'ibreath' otherwise.
+export function subtaskFor(signalType) {
+  return signalType === 'peaksOnly' ? 'ibeat' : 'ibreath';
+}

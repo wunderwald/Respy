@@ -78,7 +78,7 @@ The photo starts blank and "develops" in over `PHOTO_DEVELOP_MS` (default 2000ms
 
 | Control | Description |
 |---|---|
-| Subject code | Text field, locked once calibration starts. Only letters, digits, `-` and `_` (empty = `TEST`); anything else shows a red hint under the field and disables Start. If data for this code already exists, an amber hint warns that Start will overwrite it (Start stays enabled). |
+| Subject code | Text field, locked once calibration starts. Only letters, digits, `-` and `_` (empty = `TEST`); anything else shows a red hint under the field and disables Start. If this code already has a session, an amber hint under the field says so (usually a rerun or a mistyped code). Start stays enabled — every session gets a folder of its own (see [Data output](#data-output)), so nothing is overwritten and a code can be reused. |
 | Auto-proceed | Checkbox, toggleable any time (never locked). When on, READY screens are skipped and trials chain automatically — no Space/Next trial needed between them |
 | Cal secs | Calibration duration in seconds (settings bar) |
 | Start | Begins calibration (enabled once the resp stream is connected) |
@@ -115,7 +115,7 @@ Sent to `MARKER_STREAM_URL` (default `ws://localhost:9001`), one per trial numbe
 
 ## Data output
 
-Written to `output_data/belt_training_game/<subjectCode>/`:
+Written to `output_data/belt_training_game/<subjectCode>/<start time>/` — one folder per session, named after the time Start was pressed (local time, `YYYY-MM-DD_HH-MM-SS`), so nothing is ever overwritten (layout shared by all tasks: [sessionPaths.js](../modules/sessionPaths.js)). Sessions recorded before this layout are directly in `output_data/belt_training_game/<subjectCode>/`:
 
 - **`eventData.csv`** — `timestamp,trialIndex,phase,event,value1,value2`
   - `session_start` (value1 = scene id)

@@ -6,7 +6,9 @@
  * isn't present. Sends LSL markers at start and end.
  *
  * Experimenter settings (sent with Start):
- *   - name:       one of CONFIG.NAMES — written to the CSVs and file names
+ *   - name:       one of CONFIG.NAMES — written to the CSVs; its slug names the
+ *                 recording's sub-task folder: <DATA_DIR>/<subject>/<start time>/<slug>/
+ *                 (recording.csv + estimates.csv — see baselineFiles.js)
  *   - fullVideo:  true  → the recording ends when the video ends
  *                 false → it ends after `durationSecs` (the video is paused
  *                         then; if it's shorter, it loops until the time is up)
@@ -25,7 +27,8 @@
 import { MarkerStream }        from '../stream/markerStream.js';
 import { CONFIG, STATE }       from './baseline_config.js';
 import { estimateBreathRate }  from '../signal/breathRateEstimators.js';
-import { baselineFileStem, estimatesPath } from './baselineFiles.js';
+import { recordingDir, RECORDING_FILE, ESTIMATES_FILE } from './baselineFiles.js';
+import { sessionStamp } from '../sessionPaths.js';
 import { INSTRUCTIONS }       from '../instructions/instructionTexts.js';
 import { drawInstructions }   from '../instructions/instructionScreen.js';
 import { TEXTS }              from './baseline_texts.js';
@@ -56,6 +59,7 @@ export default class Baseline {
   #pendingRows   = [];
   #lastFlush     = 0;
   #csvPath       = null;
+  #recordingDir  = null;   // this recording's folder (set at Start, #initCSV)
 
   #canvas  = null;
   #ctx     = null;
@@ -289,7 +293,8 @@ export default class Baseline {
   // header written here always lands before the first appended rows.
 
   #initCSV() {
-    this.#csvPath = `${baselineFileStem(this.#subjectCode, this.#name.slug)}.csv`;
+    this.#recordingDir = recordingDir(this.#subjectCode, sessionStamp(), this.#name.slug);
+    this.#csvPath = `${this.#recordingDir}/${RECORDING_FILE}`;
     if (!window.api) return;
     window.api.writeCSV(this.#csvPath, 'timestamp,value,name\n').then((res) => {
       if (!res.ok) this.#csvError(`could not create ${this.#csvPath}: ${res.error}`);
@@ -341,7 +346,7 @@ export default class Baseline {
 
     const estimates = estimateBreathRate(values, sampleRate, { windowed: true });
 
-    const path   = estimatesPath(this.#subjectCode, this.#name.slug);   // read back by bioGame (Resting)
+    const path   = `${this.#recordingDir}/${ESTIMATES_FILE}`;   // read back by bioGame (Resting)
     const header = 'method,hz,bpm,name\n';
     const rows   = Object.entries(estimates)
       .map(([method, hz]) => {

@@ -110,6 +110,13 @@ contextBridge.exposeInMainWorld("api", {
    */
   fileExists: (filePath) => ipcRenderer.invoke("file-exists", filePath),
 
+  /**
+   * Lists a directory's entries (read-only). A missing directory lists as empty.
+   * @param {string} dirPath
+   * @returns {Promise<{ ok: boolean, entries?: { name: string, isDir: boolean }[], error?: string }>}
+   */
+  listDir: (dirPath) => ipcRenderer.invoke("list-dir", dirPath),
+
   // Text-to-speech (iBreath question read-out; Piper, optional — see
   // modules/tts/ttsMain.js).
   tts: {

@@ -2,12 +2,13 @@
 import { StreamManager } from './modules/stream/stream.js';
 import { EYELINK_OFFLINE, EYELINK_UNAVAILABLE_STATES, EYELINK_SETUP_STATES }
   from './modules/stream/eyelinkControl.js';
-import { CONFIG }        from './modules/ibreath/config.js';
-import { CONFIG as BG, sessionDir as bgSessionDir } from './modules/bioGame/bioGame_config.js';
+import { CONFIG, subtaskFor as ibSubtaskFor } from './modules/ibreath/config.js';
+import { CONFIG as BG }  from './modules/bioGame/bioGame_config.js';
 import { CONFIG as BTG } from './modules/beltTrainingGame/beltTrainingGame_config.js';
 import { CONFIG as BL }  from './modules/baseline/baseline_config.js';
 import { CONFIG as ST }  from './modules/stressor/stressor_config.js';
-import { loadNaturalBpm, RESTING, baselineFileStem } from './modules/baseline/baselineFiles.js';
+import { loadNaturalBpm, RESTING } from './modules/baseline/baselineFiles.js';
+import { describeSessions, stampLabel } from './modules/sessionPaths.js';
 import { attachSubjectCheck } from './modules/subjectCheck.js';
 import { parseStoryFile, DEFAULT_STORY_FILE, ALL_STORIES } from './modules/ibreath/stories.js';
 
@@ -178,8 +179,11 @@ if (frontend === 'ibreath') {
   const delayEl            = document.getElementById('ib-delay');
   const trialTypeEl        = document.getElementById('ib-trial-type');
   const subjectInput       = document.getElementById('ib-subject');
+  // Earlier sessions of this code (sessionPaths.js); the sub-task is iBreath or
+  // iBeat, from the signal type — re-checked when that changes.
   const subjectCheck       = attachSubjectCheck(subjectInput, document.getElementById('ib-start-btn'),
-    (code) => `${CONFIG.DATA_DIR}/${code}/trialData.csv`);
+    (code) => describeSessions(CONFIG.DATA_DIR, code,
+      ibSubtaskFor(document.getElementById('s-signal-type')?.value ?? CONFIG.INPUT_SIGNAL_TYPE), window.api.listDir));
   const startBtn           = document.getElementById('ib-start-btn');
   const nextBtn            = document.getElementById('ib-next-btn');
   const spaceHintEl        = document.getElementById('ib-space-hint');
@@ -199,6 +203,7 @@ if (frontend === 'ibreath') {
   eyetrackGroupEl.appendChild(gazeBarEl);   // fold the existing gaze-stream status pill into the shared group
 
   const signalTypeSelect  = document.getElementById('s-signal-type');
+  signalTypeSelect.addEventListener('change', () => subjectCheck.refresh());   // iBreath ↔ iBeat
   const numTrialsInput    = document.getElementById('s-num-trials');
   const trialsWarningEl   = document.getElementById('s-trials-warning');
   const trialSecsInput    = document.getElementById('s-trial-secs');
@@ -478,6 +483,7 @@ if (frontend === 'ibreath') {
     } else {
       signalTypeSelect.disabled = false;
     }
+    subjectCheck.refresh();   // the signal type may have changed: iBreath ↔ iBeat
 
     // "show instructions": set by the preset if it defines it (stays editable).
     if (typeof preset?.showInstructions === 'boolean') showInstructionsBox.checked = preset.showInstructions;
@@ -843,10 +849,10 @@ if (frontend === 'ibreath') {
 
   const bgStatusEl   = document.getElementById('bg-status');
   const bgSubjectEl  = document.getElementById('bg-subject');
-  // Data is kept per subject and task (sessionDir), so the "already exists"
-  // warning is about the selected task only — re-checked when it changes.
+  // Earlier sessions of this code (sessionPaths.js); the sub-task is the
+  // group — re-checked when it changes.
   const bgSubjectCheck = attachSubjectCheck(bgSubjectEl, document.getElementById('bg-start-btn'),
-    (code) => `${bgSessionDir(code, document.getElementById('bg-group').value)}/eventData.csv`);
+    (code) => describeSessions(BG.DATA_DIR, code, document.getElementById('bg-group').value, window.api.listDir));
   const bgGroupEl    = document.getElementById('bg-group');
   const bgNatBpmEl   = document.getElementById('bg-natural-bpm');
   const bgBpmSrcEl   = document.getElementById('bg-bpm-source');
@@ -935,7 +941,7 @@ if (frontend === 'ibreath') {
     setBpmPending(true);
     let res;
     try {
-      res = await loadNaturalBpm(subjectCode, window.api.readFile);
+      res = await loadNaturalBpm(subjectCode, window.api.readFile, window.api.listDir);
     } catch {
       res = { status: 'missing' };
     }
@@ -947,12 +953,15 @@ if (frontend === 'ibreath') {
   function applyBaseline(subjectCode, res) {
     bgBpmSrcEl.style.opacity = '';
     const def = bpmProfile().defaultBpm;
+    // Which recording: the latest Resting baseline's start time, or an
+    // older flat file (no start time).
+    const which = res.stamp ? ` of ${stampLabel(res.stamp)}` : res.path ? ' (older file)' : '';
 
     if (res.status === 'missing' || res.status === 'invalid') {
       const kept = noBaseline();
       const what = res.status === 'missing'
         ? `no ${RESTING.label} baseline for ${subjectCode}`
-        : `no valid BPM in ${RESTING.label} baseline file`;
+        : `no valid BPM in ${RESTING.label} baseline${which}`;
       bgBpmSrcEl.textContent = kept ? `${what} — keeping the entered value` : `${what} — using default ${def} BPM`;
       bgBpmSrcEl.style.color = res.status === 'invalid' ? WARN_COLOR : '';
       return;
@@ -964,14 +973,14 @@ if (frontend === 'ibreath') {
     if (!inProfileRange(bpm)) {
       bpmSource = 'fallback';
       bgNatBpmEl.value       = def;
-      bgBpmSrcEl.textContent = `⚠ ${RESTING.label} baseline avg ${bpm.toFixed(1)} BPM is outside ${rangeText()} (${bpmProfile().label.toLowerCase()}) — using default ${def} BPM`;
+      bgBpmSrcEl.textContent = `⚠ ${RESTING.label} baseline${which} avg ${bpm.toFixed(1)} BPM is outside ${rangeText()} (${bpmProfile().label.toLowerCase()}) — using default ${def} BPM`;
       bgBpmSrcEl.style.color = WARN_COLOR;
       bgBpmSrcEl.style.opacity = '1';
       return;
     }
     bpmSource = 'baseline';
     bgNatBpmEl.value       = bpm.toFixed(1);
-    bgBpmSrcEl.textContent = `auto from ${RESTING.label} baseline (${res.count} estimate${res.count === 1 ? '' : 's'}, avg ${bpm.toFixed(1)} BPM)`;
+    bgBpmSrcEl.textContent = `auto from ${RESTING.label} baseline${which} (${res.count} estimate${res.count === 1 ? '' : 's'}, avg ${bpm.toFixed(1)} BPM)`;
     bgBpmSrcEl.style.color = 'rgba(100,220,130,0.9)';
   }
 
@@ -1154,11 +1163,12 @@ if (frontend === 'ibreath') {
 
   const blStatusEl    = document.getElementById('bl-status');
   const blSubjectEl   = document.getElementById('bl-subject');
-  // File name depends on the baseline name too (see refresh on name change below).
+  // Earlier sessions of this code (sessionPaths.js); the sub-task is the
+  // baseline name (see refresh on name change below).
   const blSubjectCheck = attachSubjectCheck(blSubjectEl, document.getElementById('bl-start-btn'),
     (code) => {
       const name = BL.NAMES.find((n) => n.label === document.getElementById('bl-name')?.value) ?? BL.NAMES[0];
-      return `${baselineFileStem(code, name.slug)}.csv`;
+      return describeSessions(BL.DATA_DIR, code, name.slug, window.api.listDir);
     });
   const blNameEl      = document.getElementById('bl-name');
   const blStartBtn    = document.getElementById('bl-start-btn');
@@ -1331,7 +1341,7 @@ if (frontend === 'ibreath') {
   const btgStatusEl      = document.getElementById('btg-status');
   const btgSubjectEl     = document.getElementById('btg-subject');
   const btgSubjectCheck  = attachSubjectCheck(btgSubjectEl, document.getElementById('btg-start-btn'),
-    (code) => `${BTG.DATA_DIR}/${code}/eventData.csv`);
+    (code) => describeSessions(BTG.DATA_DIR, code, undefined, window.api.listDir));
   const btgAutoProceedEl = document.getElementById('btg-auto-proceed');
   const btgStartBtn      = document.getElementById('btg-start-btn');
   const btgNextBtn       = document.getElementById('btg-next-btn');
@@ -1429,7 +1439,8 @@ if (frontend === 'ibreath') {
   const stStatusEl  = document.getElementById('st-status');
   const stSubjectEl = document.getElementById('st-subject');
   const stStartBtn  = document.getElementById('st-start-btn');
-  const stSubjectCheck = attachSubjectCheck(stSubjectEl, stStartBtn, (code) => `${ST.DATA_DIR}/${code}/eventData.csv`);
+  const stSubjectCheck = attachSubjectCheck(stSubjectEl, stStartBtn,
+    (code) => describeSessions(ST.DATA_DIR, code, undefined, window.api.listDir));
   const stNextBtn   = document.getElementById('st-next-btn');
   const stEndBtn    = document.getElementById('st-end-btn');
   const stSpaceHint = document.getElementById('st-space-hint');

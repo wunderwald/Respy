@@ -2,8 +2,17 @@
 //
 // Kept in one place so the writer (baseline.js) and the reader (bioGame's
 // natural-BPM auto-load in experimenter.js) can't drift apart.
+//
+// Layout (see ../sessionPaths.js): one folder per recording, the baseline
+// name's slug as the sub-task —
+//   <DATA_DIR>/<subject>/<start time>/<slug>/recording.csv   raw signal
+//   <DATA_DIR>/<subject>/<start time>/<slug>/estimates.csv   breathing-rate estimates
+// Older recordings are flat files, which the read-back still finds:
+//   <DATA_DIR>/<subject>_baseline_<slug>_estimates.csv, and before baselines
+//   had names <DATA_DIR>/<subject>_baseline_estimates.csv.
 
 import { CONFIG } from './baseline_config.js';
+import { sessionDir, listSessions } from '../sessionPaths.js';
 
 // The baseline whose breathing rate is the participant's natural rate.
 export const RESTING = CONFIG.NAMES.find((n) => n.slug === 'resting') ?? CONFIG.NAMES[0];
@@ -12,40 +21,52 @@ export const RESTING = CONFIG.NAMES.find((n) => n.slug === 'resting') ?? CONFIG.
 const BPM_MIN = 4;
 const BPM_MAX = 25;
 
-/** `<DATA_DIR>/<subject>_baseline_<slug>` — add `.csv` or `_estimates.csv`. */
-export function baselineFileStem(subjectCode, slug) {
-  return `${CONFIG.DATA_DIR}/${subjectCode}_baseline_${slug}`;
+/** A recording's folder: `<DATA_DIR>/<subject>/<stamp>/<slug>`. */
+export function recordingDir(subjectCode, stamp, slug) {
+  return sessionDir(CONFIG.DATA_DIR, subjectCode, stamp, slug);
 }
 
-export function estimatesPath(subjectCode, slug) {
-  return `${baselineFileStem(subjectCode, slug)}_estimates.csv`;
-}
+export const RECORDING_FILE = 'recording.csv';
+export const ESTIMATES_FILE = 'estimates.csv';
 
-// Files written before baselines had names.
-function legacyEstimatesPath(subjectCode) {
-  return `${CONFIG.DATA_DIR}/${subjectCode}_baseline_estimates.csv`;
+// Flat files of the older layouts.
+function legacyEstimatesPaths(subjectCode, slug) {
+  return [
+    `${CONFIG.DATA_DIR}/${subjectCode}_baseline_${slug}_estimates.csv`,
+    `${CONFIG.DATA_DIR}/${subjectCode}_baseline_estimates.csv`,   // before baselines had names
+  ];
 }
 
 /**
- * Natural breathing rate from the subject's Resting baseline estimates
- * (falling back to the pre-name file). Averages every method's estimate
- * within the physiologic range.
+ * Natural breathing rate from the subject's **latest** Resting baseline
+ * that has estimates (a recording without them, e.g. one aborted at once,
+ * is skipped); without one in the current layout, the older flat files.
+ * Averages every method's estimate within the physiologic range.
  *
  * @param {string} subjectCode
  * @param {(path: string) => Promise<{ok: boolean, content?: string}>} readFile
+ * @param {(dir: string) => Promise<{ok: boolean, entries?: {name: string, isDir: boolean}[]}>} listDir
  * @returns {Promise<
- *   | { status: 'ok', bpm: number, count: number, path: string }
+ *   | { status: 'ok', bpm: number, count: number, path: string, stamp: string|null }
  *   | { status: 'missing' }
- *   | { status: 'invalid', path: string }>}
+ *   | { status: 'invalid', path: string, stamp: string|null }>}
+ *   stamp = the recording's start time (folder name); null for an older flat file.
  */
-export async function loadNaturalBpm(subjectCode, readFile) {
-  for (const path of [estimatesPath(subjectCode, RESTING.slug), legacyEstimatesPath(subjectCode)]) {
+export async function loadNaturalBpm(subjectCode, readFile, listDir) {
+  const sessions = listDir ? await listSessions(CONFIG.DATA_DIR, subjectCode, listDir) : [];
+  const candidates = [
+    ...sessions
+      .filter((s) => s.subtasks.includes(RESTING.slug))
+      .map((s) => ({ path: `${recordingDir(subjectCode, s.stamp, RESTING.slug)}/${ESTIMATES_FILE}`, stamp: s.stamp })),
+    ...legacyEstimatesPaths(subjectCode, RESTING.slug).map((path) => ({ path, stamp: null })),
+  ];
+  for (const { path, stamp } of candidates) {
     const result = await readFile(path);
     if (!result.ok) continue;
     const values = parseBpmValues(result.content);
     return values.length
-      ? { status: 'ok', bpm: values.reduce((a, b) => a + b, 0) / values.length, count: values.length, path }
-      : { status: 'invalid', path };
+      ? { status: 'ok', bpm: values.reduce((a, b) => a + b, 0) / values.length, count: values.length, path, stamp }
+      : { status: 'invalid', path, stamp };
   }
   return { status: 'missing' };
 }
