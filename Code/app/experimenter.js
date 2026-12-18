@@ -1425,14 +1425,15 @@ if (frontend === 'ibreath') {
 
   settingsBar.innerHTML = `
     <span class="label">settings</span>
-    <span class="label">pre-recording secs</span>
-    <input id="st-pre-secs" type="number" class="settings-num" min="1" step="1" value="${ST.PRE_RECORDING_SECS}"
-           title="Recording before the task (a calibration-like phase; nothing reacts to the signal)" />
     <span class="label">countdown secs</span>
     <input id="st-task-secs" type="number" class="settings-num" min="1" step="1" value="${ST.TASK_SECS}"
            title="How long the participant has for the task (shown as a countdown; the explanation says it in minutes)" />
-    <label title="After the countdown: “Die Zeit ist um! Sitz ruhig …” (Space/Next), then a recording as long as the pre-recording">
-      <input type="checkbox" id="st-post" ${ST.POST_RECORDING ? 'checked' : ''}> post-recording</label>
+    <span class="label">pre-recording secs</span>
+    <input id="st-pre-secs" type="number" class="settings-num" min="1" step="1" value="${ST.PRE_RECORDING_SECS}"
+           title="Recording before the task (a calibration-like phase; nothing reacts to the signal)" />
+    <span class="label">post-recording secs</span>
+    <input id="st-post-secs" type="number" class="settings-num" min="0" step="1" value="${ST.POST_RECORDING_SECS}"
+           title="Recording after the countdown, after “Die Zeit ist um! Sitz ruhig …” (Space/Next). 0 = none: the task ends with the countdown." />
     <span id="st-settings-warning" class="preset-warning" style="display:none"></span>
   `;
 
@@ -1447,22 +1448,30 @@ if (frontend === 'ibreath') {
   const stWarningEl = document.getElementById('st-warning');
   const stPreEl     = document.getElementById('st-pre-secs');
   const stTaskEl    = document.getElementById('st-task-secs');
-  const stPostEl    = document.getElementById('st-post');
+  const stPostEl    = document.getElementById('st-post-secs');
   const stSettingsWarnEl = document.getElementById('st-settings-warning');
   const stTimerStateEl = document.getElementById('ib-state-text');
   const stElapsedEl    = document.getElementById('ib-elapsed');
   const stRemainingEl  = document.getElementById('ib-remaining');
 
-  // Whole seconds ≥ 1, or null.
-  const stSecs = (el) => { const n = Number(el.value); return Number.isInteger(n) && n >= 1 ? n : null; };
+  // Whole seconds ≥ min (1; 0 for the post-recording, = none), or null.
+  const stSecs = (el, min = 1) => {
+    const n = el.value.trim() === '' ? NaN : Number(el.value);
+    return Number.isInteger(n) && n >= min ? n : null;
+  };
   function stCheckSettings() {
-    const bad = [[stPreEl, 'pre-recording secs'], [stTaskEl, 'countdown secs']].filter(([el]) => stSecs(el) == null).map(([, n]) => n);
-    stSettingsWarnEl.textContent   = bad.length ? `⚠ ${bad.join(' and ')} must be a whole number ≥ 1` : '';
+    const bad = [
+      [stTaskEl, 'countdown secs must be a whole number ≥ 1'],
+      [stPreEl,  'pre-recording secs must be a whole number ≥ 1'],
+      [stPostEl, 'post-recording secs must be a whole number ≥ 0', 0],
+    ].filter(([el, , min]) => stSecs(el, min) == null).map(([, msg]) => msg);
+    stSettingsWarnEl.textContent   = bad.length ? `⚠ ${bad.join(' · ')}` : '';
     stSettingsWarnEl.style.display = bad.length ? '' : 'none';
     return bad.length === 0;
   }
   stPreEl.addEventListener('input', stCheckSettings);
   stTaskEl.addEventListener('input', stCheckSettings);
+  stPostEl.addEventListener('input', stCheckSettings);
 
   // Clock: elapsed since Start, time left in the running timed phase.
   let stSessionStartedAt = null, stPhaseEndsAt = null;
@@ -1502,7 +1511,7 @@ if (frontend === 'ibreath') {
       subjectCode:      stSubjectCheck.code(),
       preRecordingSecs: stSecs(stPreEl),
       taskSecs:         stSecs(stTaskEl),
-      postRecording:    stPostEl.checked,
+      postRecordingSecs: stSecs(stPostEl, 0),
     });
   });
   stNextBtn.addEventListener('click', () => window.api.frontend.sendAction({ type: 'next' }));

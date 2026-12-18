@@ -24,9 +24,9 @@ Or select **Stressor** on the start screen (`npm start`).
               ↓
           Countdown (countdown secs, default 300)           large m:ss in a ring
               ↓
-         [„Die Zeit ist um! Sitz ruhig und entspannt."     → [Space / Next]    (post-recording on)
+         [„Die Zeit ist um! Sitz ruhig und entspannt."     → [Space / Next]    (post-recording secs > 0)
               ↓
-          Post-recording (as long as the pre-recording)]                        (post-recording on)
+          Post-recording (post-recording secs)]                                 (post-recording secs > 0)
               ↓
           End screen („Die Zeit ist um!" / with post-recording „Fertig!")
 ```
@@ -43,9 +43,11 @@ Or select **Stressor** on the start screen (`npm start`).
 | Control | What it does |
 |---|---|
 | **Subject** | Subject code (letters, digits, `-`, `_`; empty = `TEST`). Earlier sessions of this code show as an amber hint; Start stays enabled — every session gets a folder of its own, so nothing is overwritten. Locked at Start. |
-| **pre-recording secs** | Length of the pre-recording (default `PRE_RECORDING_SECS`, 30). Whole number ≥ 1. |
 | **countdown secs** | Length of the task countdown (default `TASK_SECS`, 300). Whole number ≥ 1. |
-| **post-recording** | Off by default. On: after the countdown, „Die Zeit ist um! Sitz ruhig …" (Space/Next), then a recording as long as the pre-recording. |
+| **pre-recording secs** | Length of the pre-recording (default `PRE_RECORDING_SECS`, 30). Whole number ≥ 1. |
+| **post-recording secs** | Length of the post-recording (default `POST_RECORDING_SECS`, 0). Whole number ≥ 0. **0 = none**: the task ends with the countdown. Above 0: after the countdown, „Die Zeit ist um! Sitz ruhig …" (Space/Next), then a recording this long. |
+
+A field that isn't a valid whole number shows an amber warning next to the fields, and Start does nothing until it's fixed.
 | **Start** | Starts the pre-recording right away. Works **without a resp stream** too (it's mainly a timer): a warning says nothing is being recorded — markers are still sent. |
 | **Start countdown** / **Start post-recording** | On the explanation screens; same as **Space**. |
 | **End countdown early** | During the countdown (asks for confirmation): ends it now — recorded as `countdown_ended_early` with the time used. |
@@ -74,7 +76,7 @@ Every breath sample from Start to the end (stream rate), appended every `FLUSH_I
 
 `timestamp,event,value1,value2`:
 
-- `session_start` (value1 = subject), `setting` rows (value1 = name, value2 = value): `pre_recording_secs`, `task_secs`, `post_recording`, `resp_stream` (`connected` / `none` at Start)
+- `session_start` (value1 = subject), `setting` rows (value1 = name, value2 = value): `pre_recording_secs`, `task_secs`, `post_recording_secs` (0 = none; sessions recorded before this field have `post_recording` = `true` / `false` instead, with the post-recording as long as the pre-recording), `resp_stream` (`connected` / `none` at Start)
 - `pre_recording_start` (value1 = secs), `pre_recording_end`, `instructions_start`
 - `countdown_start` (value1 = secs), `countdown_end` or `countdown_ended_early` (value1 = seconds it ran)
 - `post_instructions_start`, `post_recording_start` (value1 = secs), `post_recording_end`
@@ -91,7 +93,7 @@ Every breath sample from Start to the end (stream rate), appended every `FLUSH_I
 | `instructions_start` | task explanation shown |
 | `countdown_start` | countdown starts (Space/Next on the explanation) |
 | `countdown_end` / `countdown_ended_early` | countdown ran out / ended early by the experimenter |
-| `post_instructions_start` | „Die Zeit ist um! …" shown (post-recording on) |
-| `post_recording_start` / `post_recording_end` | post-recording (post-recording on) |
+| `post_instructions_start` | „Die Zeit ist um! …" shown (post-recording secs > 0) |
+| `post_recording_start` / `post_recording_end` | post-recording (post-recording secs > 0) |
 | `task_end_stressor` | session complete |
 | `task_abort_stressor` | window closed mid-session (best effort) |

@@ -9,7 +9,7 @@
  *        → INSTRUCTIONS ("Du hast jetzt 5 Minuten Zeit …" — Space/Next)
  *        → COUNTDOWN (task secs, large countdown on screen; can be ended early)
  *        → [POST_INSTRUCTIONS ("Die Zeit ist um! Sitz ruhig …" — Space/Next)
- *           → POST_RECORDING (same length as the pre-recording)]   (post-recording on)
+ *           → POST_RECORDING (post-recording secs)]   (post-recording secs > 0)
  *        → DONE
  *
  * Data (the session's folder: CONFIG.DATA_DIR/<subject>/<start time>/ — see ../sessionPaths.js):
@@ -43,7 +43,7 @@ export default class Stressor {
   #subjectCode   = CONFIG.SUBJECT_CODE;
   #preSecs       = CONFIG.PRE_RECORDING_SECS;
   #taskSecs      = CONFIG.TASK_SECS;
-  #postRecording = CONFIG.POST_RECORDING;
+  #postSecs      = CONFIG.POST_RECORDING_SECS;   // 0 = no post-recording
 
   // Timing of the running timed phase (pre/post-recording, countdown)
   #phaseStart = null;   // performance.now()
@@ -92,19 +92,19 @@ export default class Stressor {
 
   // ── Actions from the experimenter window ───────────────────────────────────
 
-  #onAction({ type, subjectCode, preRecordingSecs, taskSecs, postRecording }) {
+  #onAction({ type, subjectCode, preRecordingSecs, taskSecs, postRecordingSecs }) {
     switch (type) {
       case 'start':
         if (this.#state !== STATE.IDLE) break;
         if (subjectCode !== undefined) this.#subjectCode = subjectCode;
         if (Number.isFinite(preRecordingSecs) && preRecordingSecs > 0) this.#preSecs = preRecordingSecs;
         if (Number.isFinite(taskSecs) && taskSecs > 0) this.#taskSecs = taskSecs;
-        if (typeof postRecording === 'boolean') this.#postRecording = postRecording;
+        if (Number.isFinite(postRecordingSecs) && postRecordingSecs >= 0) this.#postSecs = postRecordingSecs;
         this.#beginSession();
         break;
       case 'next':
         if (this.#state === STATE.INSTRUCTIONS) this.#startCountdown();
-        else if (this.#state === STATE.POST_INSTRUCTIONS) this.#startTimed(STATE.POST_RECORDING, this.#preSecs);
+        else if (this.#state === STATE.POST_INSTRUCTIONS) this.#startTimed(STATE.POST_RECORDING, this.#postSecs);
         break;
       case 'endEarly':
         if (this.#state === STATE.COUNTDOWN) this.#endCountdown(true);
@@ -169,7 +169,7 @@ export default class Stressor {
     const elapsed = (performance.now() - this.#phaseStart) / 1000;
     this.#markers.send(early ? 'countdown_ended_early' : 'countdown_end');
     this.#event(early ? 'countdown_ended_early' : 'countdown_end', elapsed.toFixed(3));
-    if (this.#postRecording) {
+    if (this.#postSecs > 0) {
       this.#state = STATE.POST_INSTRUCTIONS;
       this.#phaseStart = null;
       this.#markers.send('post_instructions_start');
@@ -218,7 +218,7 @@ export default class Stressor {
         instructions:  this.#state === STATE.INSTRUCTIONS ? TEXTS.instructions(this.#taskSecs)
                      : this.#state === STATE.POST_INSTRUCTIONS ? TEXTS.postInstructions()
                      : null,
-        doneText:      this.#postRecording ? TEXTS.done : TEXTS.timeUp,
+        doneText:      this.#postSecs > 0 ? TEXTS.done : TEXTS.timeUp,
       });
     } catch (e) {
       console.error('[Stressor] draw error:', e);
@@ -240,7 +240,7 @@ export default class Stressor {
     const settings = [
       ['pre_recording_secs', this.#preSecs],
       ['task_secs', this.#taskSecs],
-      ['post_recording', this.#postRecording],
+      ['post_recording_secs', this.#postSecs],   // 0 = no post-recording
       ['resp_stream', this.#streamReady ? 'connected' : 'none'],
     ];
     const ts = new Date().toISOString();
