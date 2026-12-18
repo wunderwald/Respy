@@ -800,12 +800,6 @@ if (frontend === 'ibreath') {
           `<option value="${key}" ${key === BG.AGE_PROFILE ? 'selected' : ''}>${p.label} (slow ${p.slowBpm} · natural ${p.range[0]}–${p.range[1]})</option>`).join('')}
       </select>
     </span>
-    <span id="bg-natural-bpm-wrap">
-      <span class="label">natural BPM</span>
-      <input id="bg-natural-bpm" type="number" min="${BG.NATURAL_BPM_INPUT_RANGE[0]}" max="${BG.NATURAL_BPM_INPUT_RANGE[1]}" step="0.1"
-             value="${BG.AGE_PROFILES[BG.AGE_PROFILE].defaultBpm}" style="width:46px" />
-      <span id="bg-bpm-source" style="font-size:11px;opacity:0.5">—</span>
-    </span>
     <span>
       <span class="label">score</span>
       <span id="bg-score">—</span>
@@ -823,7 +817,16 @@ if (frontend === 'ibreath') {
     </span>
     <span id="bg-space-hint" class="space-hint" style="display:none">Press SPACE to continue</span>
     <span id="bg-warning" style="display:none;color:#e0a838;"></span>
+    <span id="bg-natural-bpm-wrap" style="flex-basis:100%">
+      <span class="label">natural BPM</span>
+      <input id="bg-natural-bpm" type="number" min="${BG.NATURAL_BPM_INPUT_RANGE[0]}" max="${BG.NATURAL_BPM_INPUT_RANGE[1]}" step="0.1"
+             value="${BG.AGE_PROFILES[BG.AGE_PROFILE].defaultBpm}" style="width:46px" />
+      <span id="bg-bpm-source" style="font-size:11px;opacity:0.5">—</span>
+    </span>
   `;
+  // The natural-BPM field gets a line of its own below the rest (flex-basis
+  // 100% in a wrapping bar), and only in the Control task (see below).
+  statsEl.style.flexWrap = 'wrap';
 
   // ── bioGame settings bar ──────────────────────────────────────────────────────
 
@@ -865,9 +868,10 @@ if (frontend === 'ibreath') {
   const bgCalDefaultBtn = document.getElementById('bg-cal-default-btn');
   const bgWarningEl     = document.getElementById('bg-warning');
 
-  // The natural-BPM field is shown, looked up and required in every task:
-  // Control breathes at it, and Target / Regulation use it too, so both of a
-  // participant's tasks get the same value (same baseline file).
+  // The natural-BPM field: Control breathes at it (its rate and its depth
+  // factor), so it is shown and required there. Target / Regulation don't use
+  // it: the field is hidden and doesn't hold up Start, but the lookup still
+  // runs and its value is recorded (natural_bpm, baseline_bpm) for analysis.
 
   // ── Baseline BPM auto-load ────────────────────────────────────────────────────
 
@@ -900,7 +904,11 @@ if (frontend === 'ibreath') {
   const [BPM_INPUT_MIN, BPM_INPUT_MAX] = BG.NATURAL_BPM_INPUT_RANGE;
   const inInputRange = (v) => Number.isFinite(v) && v >= BPM_INPUT_MIN && v <= BPM_INPUT_MAX;
   const bpmFieldOk   = () => inInputRange(parseFloat(bgNatBpmEl.value));
-  const bgApplyStart = () => bgSubjectCheck.setStartEnabled(bgHudStartEnabled && !bpmLookupPending && bpmFieldOk());
+  // Only Control uses the natural BPM; only there it is shown and required.
+  const bgNatBpmWrapEl = document.getElementById('bg-natural-bpm-wrap');
+  const usesNaturalBpm = () => bgGroupEl.value === 'natural';
+  const bpmReady     = () => !usesNaturalBpm() || (!bpmLookupPending && bpmFieldOk());
+  const bgApplyStart = () => bgSubjectCheck.setStartEnabled(bgHudStartEnabled && bpmReady());
   const setBpmPending = (v) => { bpmLookupPending = v; bgApplyStart(); };
 
   // Age profile (the "age" switch): the slow curve's rate, which estimates
@@ -995,6 +1003,13 @@ if (frontend === 'ibreath') {
       if (opt.value === 'regulation') opt.textContent = `Regulation (slow ${bpmProfile().slowBpm} BPM)`;
     }
   };
+  const showNaturalBpm = () => {
+    bgNatBpmWrapEl.style.display = usesNaturalBpm() ? '' : 'none';
+    bgApplyStart();
+  };
+  bgGroupEl.addEventListener('change', showNaturalBpm);
+  showNaturalBpm();
+
   bgBpmProfileEl.addEventListener('change', () => {
     showSlowBpm();
     if (bgLocked) return;
@@ -1060,16 +1075,18 @@ if (frontend === 'ibreath') {
 
   bgStartBtn.addEventListener('click', () => {
     if (!bgSubjectCheck.isValid()) return;   // the hint under the subject field says why
-    if (bpmLookupPending) return;            // baseline lookup for this code still running
-    if (!bpmFieldOk()) return;               // natural BPM missing or outside the field's limits
+    if (!bpmReady()) return;                 // Control: baseline lookup still running, or natural BPM missing / outside the field's limits
+    // Target / Regulation (hidden field, recorded only): a lookup still
+    // running or an unusable value is recorded as the profile's default.
+    const bpmUsable = !bpmLookupPending && bpmFieldOk();
     window.api.frontend.sendAction({
       type:            'start',
       subjectCode:     bgSubjectCheck.code(),
       group:           bgGroupEl.value,
-      naturalBpm:      parseFloat(bgNatBpmEl.value) || bpmProfile().defaultBpm,
+      naturalBpm:      bpmUsable ? parseFloat(bgNatBpmEl.value) : bpmProfile().defaultBpm,
       bpmProfile:      bgBpmProfileEl.value,
-      naturalBpmSource: bpmSource,
-      baselineBpm,
+      naturalBpmSource: bpmUsable ? bpmSource : 'default',
+      baselineBpm:     bpmLookupPending ? '' : baselineBpm,
       showCurve:       document.getElementById('bg-show-curve').checked,
       postCalibration: document.getElementById('bg-post-cal').checked,
       calibrationSecs: parseInt(document.getElementById('bg-cal-secs').value) || BG.CALIBRATION_SECS,
